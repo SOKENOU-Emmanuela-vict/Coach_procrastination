@@ -972,7 +972,9 @@ export class App {
         const subjects = (await this.academicEngine.getSubjects()) || [];
         const match = this._subjectMatcher(subjects).match(parsed.subjectPhrase, { short: true });
         if (match.status === 'unmapped') {
-            return this._sayCoach(`Je n'ai pas reconnu la matière « ${parsed.subjectPhrase} ». Redis-moi son nom, par exemple : « examen de Structures algébriques le 15/10 ».`);
+            // Si la matière n'est pas reconnue (ex: liste complexe d'examens ou phrase libre),
+            // on laisse le coach LLM prendre la main pour une réponse fluide et intelligente
+            return false;
         }
         if (match.ambiguous) {
             const names = [match.subjectName].concat(match.alternatives.map(a => a.subjectName)).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
@@ -1110,38 +1112,41 @@ export class App {
             const recentMsgs = await this.chatHistoryEngine.getRecentMessages('default', 5);
             const lastCoach = recentMsgs.slice().reverse().find(m => m.role === 'assistant');
             if (lastCoach && lastCoach.metadata && lastCoach.metadata.pendingCheckIn) {
-                let mood = 'medium';
-                let energy = 'medium';
-                let motivation = 'medium';
-                const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                const isNotCheckIn = /\b(examen|examens|partiel|partiels|mati[èe]re|cours|r[eé]vis|poo|uml|structures? de donn|devoir|interro|pourquoi|comment|qu['’]est|alors que|j['’]ai rien fait|rien fait|arr[êe]te|stop)\b|\?/i.test(text);
+                if (!isNotCheckIn) {
+                    let mood = 'medium';
+                    let energy = 'medium';
+                    let motivation = 'medium';
+                    const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-                if (/(top|super|bien|excellent|heureu|genial)/.test(t)) mood = 'high';
-                if (/(triste|deprime|mauvais|bof|pas ouf|mal)/.test(t)) mood = 'low';
+                    if (/(top|super|bien|excellent|heureu|genial)/.test(t)) mood = 'high';
+                    if (/(triste|deprime|mauvais|bof|pas ouf|mal)/.test(t)) mood = 'low';
 
-                if (/(fatigue|epuise|hs|faible|ko)/.test(t)) energy = 'low';
-                if (/(en forme|plein d energie|petard|frais)/.test(t)) energy = 'high';
+                    if (/(fatigue|epuise|hs|faible|ko)/.test(t)) energy = 'low';
+                    if (/(en forme|plein d energie|petard|frais)/.test(t)) energy = 'high';
 
-                if (/(tres motive|a fond|determine|chaud)/.test(t)) motivation = 'high';
-                if (/(demotive|pas envie|flemme)/.test(t)) motivation = 'low';
+                    if (/(tres motive|a fond|determine|chaud)/.test(t)) motivation = 'high';
+                    if (/(demotive|pas envie|flemme)/.test(t)) motivation = 'low';
 
-                await this.checkInEngine.saveCheckIn({
-                    date: this._todayStr(),
-                    mood,
-                    energy,
-                    motivation,
-                    notes: text
-                });
+                    await this.checkInEngine.saveCheckIn({
+                        date: this._todayStr(),
+                        mood,
+                        energy,
+                        motivation,
+                        notes: text
+                    });
 
-                let coachResponse = `Check-in enregistré : humeur ${mood}, énergie ${energy}, motivation ${motivation}.`;
+                    let coachResponse = `Check-in enregistré : humeur ${mood}, énergie ${energy}, motivation ${motivation}.`;
 
-                if (energy === 'low' || mood === 'low') {
-                    coachResponse += ` Ton niveau est bas aujourd'hui. Veux-tu que j'allège ton planning d'aujourd'hui (réduction des séances, priorité aux examens) ? (réponds "oui" pour accepter, "non" pour garder le plan)`;
-                    await this._sayCoach(coachResponse, { intent: null, pendingLightenPlan: true });
-                } else {
-                    coachResponse += ` On garde le cap !`;
-                    await this._sayCoach(coachResponse, { intent: null });
+                    if (energy === 'low' || mood === 'low') {
+                        coachResponse += ` Ton niveau est bas aujourd'hui. Veux-tu que j'allège ton planning d'aujourd'hui (réduction des séances, priorité aux examens) ? (réponds "oui" pour accepter, "non" pour garder le plan)`;
+                        await this._sayCoach(coachResponse, { intent: null, pendingLightenPlan: true });
+                    } else {
+                        coachResponse += ` On garde le cap !`;
+                        await this._sayCoach(coachResponse, { intent: null });
+                    }
+                    return true;
                 }
-                return true;
             }
 
             if (lastCoach && lastCoach.metadata && lastCoach.metadata.pendingLightenPlan) {
@@ -1292,8 +1297,10 @@ export class App {
 
         const exam = parseExamAnnouncement(text, this.clock());
         if (exam) {
-            await this.handleExamAnnouncement(exam);
-            return true;
+            const handled = await this.handleExamAnnouncement(exam);
+            if (handled !== false) {
+                return true;
+            }
         }
 
         const bookProgress = parseBookProgress(text);
@@ -2846,7 +2853,8 @@ export class App {
         try {
             const pendingCheckIn = await this.storage.loadData('pending_checkin_conv');
             const todayStr = this._todayStr();
-            if (pendingCheckIn && pendingCheckIn.date === todayStr && pendingCheckIn.postponedDate !== todayStr) {
+            const wasExamOrUrgent = /\b(examen|examens|partiel|partiels|mati[èe]re|cours|r[eé]vis|poo|uml|structures? de donn|alors que|rien fait|arr[êe]te|stop)\b|\?/i.test(text);
+            if (!wasExamOrUrgent && pendingCheckIn && pendingCheckIn.date === todayStr && pendingCheckIn.postponedDate !== todayStr) {
                 const alreadyReminded = pendingCheckIn.lastRemindedDate === todayStr && pendingCheckIn.lastRemindedStep === pendingCheckIn.step;
                 if (!alreadyReminded) {
                     pendingCheckIn.lastRemindedDate = todayStr;
@@ -3060,6 +3068,19 @@ export class App {
                 });
                 return true;
             }
+        }
+
+        // 3.5. Interruption si l'étudiante aborde un sujet urgent (annonce d'examens, question, objection)
+        const isExamListOrAnnouncement = /\b(j['’]ai\s+(des\s+)?examens?|mes\s+examens?|examens?\s*:|planning\s+d['’]examens?)\b/i.test(trimmed);
+        const isObjectionOrFrustration = /\b(alors que|j['’]ai rien fait|rien fait|arr[êe]te|stop|tais-toi|laisse tomber|marre|n'importe quoi)\b/i.test(trimmed);
+        const isQuestion = /\?|\b(pourquoi|comment|qu['’]est-ce|quand\s+est)\b/i.test(trimmed);
+
+        if (isExamListOrAnnouncement || isObjectionOrFrustration || isQuestion) {
+            // Ne pas bloquer l'étudiante dans le tunnel mood->energy->motivation :
+            // On suspend le check-in pour aujourd'hui et on laisse le coach / le moteur académique traiter sa demande réelle
+            pending.postponedDate = today;
+            await this.storage.saveData('pending_checkin_conv', pending);
+            return false;
         }
 
         // 4. Étape 1 : Humeur

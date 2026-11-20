@@ -24,6 +24,7 @@ export class DocumentsModal {
         modal = document.createElement('div');
         modal.id = this.modalId;
         modal.className = 'modal-backdrop hidden';
+        modal.hidden = true;
         modal.setAttribute('role', 'dialog');
         modal.setAttribute('aria-modal', 'true');
         modal.setAttribute('aria-labelledby', 'doc-modal-title');
@@ -55,6 +56,20 @@ export class DocumentsModal {
             btnClose.addEventListener('click', () => this.close());
         }
 
+        if (!this._escapeBound) {
+            this._escapeBound = true;
+            if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') {
+                        const m = document.getElementById(this.modalId);
+                        if (m && !m.hidden && !m.classList.contains('hidden')) {
+                            this.close();
+                        }
+                    }
+                });
+            }
+        }
+
         return modal;
     }
 
@@ -68,6 +83,7 @@ export class DocumentsModal {
         if (!modal) return;
 
         await this.renderContent();
+        modal.hidden = false;
         modal.classList.remove('hidden');
     }
 
@@ -75,6 +91,7 @@ export class DocumentsModal {
         if (typeof document === 'undefined') return;
         const modal = document.getElementById(this.modalId);
         if (modal) {
+            modal.hidden = true;
             modal.classList.add('hidden');
         }
         this.pendingSource = null;
@@ -361,7 +378,11 @@ export class DocumentsModal {
         const fileInput = body.querySelector('#doc-file-input');
 
         if (dropzone && fileInput) {
-            dropzone.addEventListener('click', () => fileInput.click());
+            dropzone.addEventListener('click', (e) => {
+                if (e.target !== fileInput) {
+                    fileInput.click();
+                }
+            });
             dropzone.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();

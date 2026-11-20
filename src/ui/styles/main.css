@@ -538,6 +538,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .modal-backdrop[hidden],
+.modal-backdrop.hidden,
+.hidden,
+[hidden],
 .alert[hidden] {
     display: none !important;
 }

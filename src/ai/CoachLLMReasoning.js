@@ -57,6 +57,12 @@ export class CoachLLMReasoning {
             throw err;
         }
 
+        // Si le LLM n'a pas inclus d'evidence (conversation sans document RAG),
+        // on garantit un tableau vide pour respecter le schéma sans rejeter une bonne réponse
+        if (decision && typeof decision === 'object' && !Array.isArray(decision.evidence)) {
+            decision.evidence = [];
+        }
+
         // Valide la structure de la décision selon le contrat strict
         LLMDecision.validate(decision);
 
