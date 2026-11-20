@@ -1,4 +1,4 @@
-import { DesktopView } from '../ui/DesktopView.js?v=105';
+import { DesktopView } from '../ui/DesktopView.js?v=106';
 import { AcademicView } from '../ui/AcademicView.js?v=106';
 import { PlanningView } from '../ui/PlanningView.js?v=103';
 import { FocusView } from '../ui/FocusView.js?v=11';

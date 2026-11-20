@@ -261,9 +261,10 @@ export class PlanningEngine {
     async _windowsForDate(date) {
         const all = await this.getAvailabilityWindows();
         const own = all.filter(w => w.date === date);
-        if (own.length > 0 || all.length > 0 || !this.defaultStudyWindow) return own;
+        if (own.length > 0) return own;
+        if (!this.defaultStudyWindow) return [];
         const w = this.defaultStudyWindow;
-        if (!w.startTime || !w.endTime) return own;
+        if (!w.startTime || !w.endTime) return [];
         return [{ id: `default_${date}`, date, startTime: w.startTime, endTime: w.endTime, isDefault: true }];
     }
 

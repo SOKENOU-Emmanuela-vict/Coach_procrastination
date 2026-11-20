@@ -48,6 +48,7 @@ export class App {
         this.reflectionEngine = new ReflectionEngine(storage);
         this.academicEngine = new AcademicEngine(storage);
         this.planningEngine = new PlanningEngine(storage);
+        this.planningEngine.defaultStudyWindow = DEFAULT_STUDY_WINDOW;
         this.projectEngine = new ProjectEngine(storage);
         this.languageEngine = new LanguageEngine(storage);
         this.riskEngine = new RiskEngine(storage);
@@ -649,7 +650,7 @@ export class App {
             this.state.timetableStatus = TimetableImportEngine.timetableStatus(imports, now);
         }
         if (this.planningEngine) {
-            this.planningEngine.defaultStudyWindow = (Array.isArray(imports) && imports.length > 0 && profile.useDefaultStudyWindow !== false)
+            this.planningEngine.defaultStudyWindow = profile.useDefaultStudyWindow !== false
                 ? (profile.defaultStudyWindow || DEFAULT_STUDY_WINDOW) : null;
         }
         return progress;
@@ -972,8 +973,11 @@ export class App {
         const subjects = (await this.academicEngine.getSubjects()) || [];
         const match = this._subjectMatcher(subjects).match(parsed.subjectPhrase, { short: true });
         if (match.status === 'unmapped') {
-            // Si la matière n'est pas reconnue (ex: liste complexe d'examens ou phrase libre),
-            // on laisse le coach LLM prendre la main pour une réponse fluide et intelligente
+            // Si une date précise est fournie pour une matière unique non reconnue (ex: cuisine), on demande de préciser
+            if (parsed.date && !parsed.subjectPhrase.includes(',') && !parsed.subjectPhrase.includes(':')) {
+                return this._sayCoach(`Je n'ai pas reconnu la matière « ${parsed.subjectPhrase} ». Redis-moi son nom, par exemple : « examen de Structures algébriques le 15/10 ».`);
+            }
+            // Sinon (liste complexe d'examens, énumération ou phrase libre), on laisse le coach LLM prendre la main
             return false;
         }
         if (match.ambiguous) {
@@ -3108,12 +3112,16 @@ Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
             const hasExtraContext = trimmed.length > 15 || trimmed.split(/\s+/).length > 2;
             if (hasExtraContext && this.coachEngine && this.coachEngine.llmProvider) {
                 try {
-                    const prompt = `Tu es le Coach bienveillant d'un étudiant. Tu viens de lui demander son humeur du jour.
+                    const prompt = `Tu es le Coach d'un étudiant. Tu viens de lui demander son humeur du jour.
 L'étudiant te répond avec ses propres mots : "${trimmed}".
-Son humeur générale est ${parsedMood === 'high' ? 'bonne' : (parsedMood === 'low' ? 'morose/basse' : 'moyenne')}, mais il exprime des détails personnels ou une préoccupation concrète.
-Réponds-lui en 2 courtes phrases chaleureuses :
-1. Une phrase empathique et encourageante qui rebondit avec pertinence sur ce qu'il vient de te confier.
-2. Puis enchaîne en lui demandant son énergie : "Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?"`;
+Son humeur générale est ${parsedMood === 'high' ? 'bonne' : (parsedMood === 'low' ? 'morose/basse' : 'moyenne')}.
+RÈGLES D'HONNÊTETÉ ET DE RIGUEUR (CRITIQUE) :
+- Reste factuel, sobre et rigoureux.
+- N'invente JAMAIS d'accomplissements fictifs (ne dis JAMAIS que le plus dur est fait ou qu'il a bien travaillé s'il est en retard ou n'a rien fait).
+- Zéro flatterie creuse, zéro psychologisation déplacée.
+Réponds-lui en 2 courtes phrases sobres :
+1. Une phrase lucide et pertinente qui accuse réception de ce qu'il vient d'exprimer.
+2. Puis enchaîne sur l'énergie : "Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?"`;
                     const res = await this.coachEngine.llmProvider.generate(prompt);
                     if (res && res.trim()) {
                         moodText = res.trim();
@@ -3167,11 +3175,15 @@ Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
             const hasExtraContext = trimmed.length > 15 || trimmed.split(/\s+/).length > 2;
             if (hasExtraContext && this.coachEngine && this.coachEngine.llmProvider) {
                 try {
-                    const prompt = `Tu es le Coach bienveillant d'un étudiant. Tu viens de lui demander son niveau d'énergie.
+                    const prompt = `Tu es le Coach d'un étudiant. Tu viens de lui demander son niveau d'énergie.
 L'étudiant te répond avec ses propres mots : "${trimmed}".
 Son énergie est ${parsedEnergy === 'high' ? 'haute' : (parsedEnergy === 'low' ? 'basse' : 'moyenne')}.
-Réponds-lui en 2 courtes phrases bienveillantes :
-1. Une phrase empathique qui rebondit sur ses mots et l'encourage.
+RÈGLES D'HONNÊTETÉ ET DE RIGUEUR (CRITIQUE) :
+- Reste factuel, direct et lucide.
+- Pas de fausses excuses, pas de psychologisation condescendante.
+- Reconnais son état avec sérieux sans dramatiser ni flatter.
+Réponds-lui en 2 courtes phrases sobres :
+1. Une phrase concise et directe qui prend acte de sa réponse.
 2. Puis enchaîne sur la motivation : "Pour terminer, quelle est ta motivation pour travailler aujourd'hui (forte, moyenne, faible) ?"`;
                     const res = await this.coachEngine.llmProvider.generate(prompt);
                     if (res && res.trim()) {
