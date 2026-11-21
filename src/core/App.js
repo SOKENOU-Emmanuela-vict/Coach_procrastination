@@ -816,7 +816,14 @@ export class App {
         if (this.state) {
             // Le planning affiche la semaine importée (utile le dimanche, quand on importe la semaine suivante)
             this.state.selectedDate = res.weekStart > this._todayStr() ? res.weekStart : null;
-            if (this.state.userProfile) this.state.userProfile = { ...this.state.userProfile, groupe: preview.group };
+            if (this.state.userProfile) {
+                const isTdGroup = /^(?:groupe\s*\d+|g\d+)$/i.test(preview.group);
+                if (isTdGroup) {
+                    this.state.userProfile = { ...this.state.userProfile, groupe: preview.group };
+                } else if (preview.group) {
+                    this.state.userProfile = { ...this.state.userProfile, filiere: preview.group };
+                }
+            }
         }
         await this.refreshCourseProgress();
         try { await this._announceTimetableImport(res); } catch (e) { AppLogger.error("Message d'import: " + e.message); }
