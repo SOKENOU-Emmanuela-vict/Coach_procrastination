@@ -662,9 +662,121 @@ export class TimetableImportEngine {
         }
     }
 
+    parseMarkdownTable(rawText, { defaultGroup = null } = {}) {
+        if (!rawText || typeof rawText !== 'string') return null;
+        const lines = rawText.split(/\r?\n/).filter(l => l.trim().startsWith('|'));
+        if (lines.length < 2) return null;
+
+        const headerCells = lines[0].split('|').map(c => c.trim()).filter(c => c.length > 0);
+        if (headerCells.length < 2) return null;
+
+        const entries = [];
+        const unreadLines = [];
+        const FILIERES = ['GL&IM', 'SE&IOT', 'SEIOT', 'SI', 'GL', 'IA', 'IM'];
+        const filierePattern = '(?:' + FILIERES.map(f => f.replace('&', '\\&')).join('|') + ')';
+
+        for (let r = 1; r < lines.length; r++) {
+            const rowLine = lines[r].trim();
+            if (/^\|[\s\-:|]+\|$/.test(rowLine)) continue;
+
+            const cells = rowLine.split('|').map(c => c.trim());
+            if (cells.length > 0 && cells[0] === '') cells.shift();
+            if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+
+            if (cells.length < 2) continue;
+            const timeHeader = cells[0];
+            const defaultTimeMatch = timeHeader.match(/(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:à|a|-|–)\s*(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+            let defaultStart = defaultTimeMatch ? `${defaultTimeMatch[1].padStart(2, '0')}:${defaultTimeMatch[2] || '00'}` : '08:00';
+            let defaultEnd = defaultTimeMatch ? `${defaultTimeMatch[3].padStart(2, '0')}:${defaultTimeMatch[4] || '00'}` : '13:00';
+
+            for (let colIdx = 1; colIdx < cells.length; colIdx++) {
+                const dayLabel = headerCells[colIdx - 1];
+                if (!dayLabel) continue;
+                const cellText = cells[colIdx];
+                if (!cellText) continue;
+
+                const filiereRegex = new RegExp(`\\b(${filierePattern})\\b`, 'gi');
+                const matches = [...cellText.matchAll(filiereRegex)];
+
+                if (matches.length === 0) {
+                    entries.push({
+                        dayLabel,
+                        startTime: defaultStart,
+                        endTime: defaultEnd,
+                        title: cellText,
+                        group: defaultGroup,
+                        rawText: cellText
+                    });
+                } else {
+                    for (let i = 0; i < matches.length; i++) {
+                        const match = matches[i];
+                        const filiere = match[1];
+                        const startPos = match.index + match[0].length;
+                        const endPos = (i + 1 < matches.length) ? matches[i + 1].index : cellText.length;
+                        const blockText = cellText.slice(startPos, endPos).trim();
+
+                        const subTimeMatch = blockText.match(/\b(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:à|a|-|–)\s*(\d{1,2})\s*[h:]\s*(\d{2})?\b/i);
+                        let startTime = defaultStart;
+                        let endTime = defaultEnd;
+                        let cleanTitle = blockText;
+
+                        if (subTimeMatch) {
+                            startTime = `${subTimeMatch[1].padStart(2, '0')}:${subTimeMatch[2] || '00'}`;
+                            endTime = `${subTimeMatch[3].padStart(2, '0')}:${subTimeMatch[4] || '00'}`;
+                            cleanTitle = cleanTitle.replace(subTimeMatch[0], '').replace(/\s+/g, ' ').trim();
+                        }
+
+                        const teacherMatch = cleanTitle.match(/\b(M\.|Mme|Monsieur|Madame|Dr|Pr)\s+[A-Za-zÀ-ÖØ-öø-ÿ'’.\- ]+$/i);
+                        let teacher = null;
+                        if (teacherMatch) {
+                            teacher = teacherMatch[0].trim();
+                            cleanTitle = cleanTitle.slice(0, teacherMatch.index).trim();
+                        }
+
+                        const roomMatch = cleanTitle.match(/\b(salle[^)]*|amphi[^)]*|labo[^)]*)/i);
+                        let room = null;
+                        if (roomMatch) {
+                            room = roomMatch[0].trim();
+                            cleanTitle = cleanTitle.replace(roomMatch[0], '').replace(/\s+/g, ' ').trim();
+                        }
+
+                        const hoursMatch = cleanTitle.match(/\(?\s*(\d{1,2})\s*(?:h|\/)\s*(\d{1,2})\s*h?\)?/i);
+                        let hoursDone = null;
+                        let hoursTotal = null;
+                        if (hoursMatch) {
+                            hoursDone = parseInt(hoursMatch[1], 10);
+                            hoursTotal = parseInt(hoursMatch[2], 10);
+                            cleanTitle = cleanTitle.replace(hoursMatch[0], '').replace(/\s+/g, ' ').trim();
+                        }
+
+                        cleanTitle = cleanTitle.replace(/^[,\-–—:\s]+|[,\-–—:\s]+$/g, '').trim();
+
+                        entries.push({
+                            dayLabel,
+                            startTime,
+                            endTime,
+                            title: cleanTitle,
+                            teacher,
+                            room,
+                            hoursDone,
+                            hoursTotal,
+                            group: filiere.toUpperCase() === 'SEIOT' ? 'SE&IoT' : filiere.toUpperCase(),
+                            rawText: `${filiere} ${blockText}`
+                        });
+                    }
+                }
+            }
+        }
+        return entries.length > 0 ? { entries, unreadLines } : null;
+    }
+
     parseTextSchedule(rawText, { defaultGroup = null } = {}) {
         if (!rawText || typeof rawText !== 'string' || !rawText.trim()) {
             return { entries: [], unreadLines: [] };
+        }
+        const mdResult = this.parseMarkdownTable(rawText, { defaultGroup });
+        if (mdResult && mdResult.entries && mdResult.entries.length > 0) {
+            return mdResult;
         }
         const lines = rawText.split(/\r?\n/);
         const rawEntries = this.ingestion.parseSchedule(rawText);
