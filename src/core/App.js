@@ -629,8 +629,12 @@ export class App {
     }
 
     async _loadProfile() {
-        const loaded = (this.state && this.state.userProfile) || (await this.storage.loadData('user_profile')) || {};
-        return loaded || {};
+        const stored = (this.storage && typeof this.storage.loadData === 'function') ? (await this.storage.loadData('user_profile')) : null;
+        if (stored) {
+            if (this.state) this.state.userProfile = stored;
+            return stored;
+        }
+        return (this.state && this.state.userProfile) || {};
     }
 
     /**
