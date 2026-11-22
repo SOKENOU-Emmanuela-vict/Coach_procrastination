@@ -351,4 +351,44 @@ export class CourseRevisionScheduler {
             message
         };
     }
+
+    /**
+     * Planifie le Programme 3h (5 blocs quotidiens) pour tous les jours de la semaine cible dans les créneaux libres.
+     * @param {Object} options
+     * @param {string} [options.weekStart] - YYYY-MM-DD (lundi)
+     * @param {string} [options.weekEnd] - YYYY-MM-DD (dimanche)
+     * @returns {Promise<{ success: boolean, scheduled: Array, count: number, message: string }>}
+     */
+    async scheduleWeeklyProgram180({ weekStart = null, weekEnd = null } = {}) {
+        if (!this.planningEngine) {
+            return { success: false, scheduled: [], count: 0, message: "PlanningEngine non disponible" };
+        }
+
+        const start = weekStart || CourseRevisionScheduler.mondayOf();
+        const end = weekEnd || addDaysStr(start, 6);
+
+        const totalScheduled = [];
+        let cur = start;
+        while (cur <= end) {
+            const res = await this.scheduleDailyProgram180({ dateStr: cur });
+            if (res && res.scheduled && res.scheduled.length > 0) {
+                totalScheduled.push(...res.scheduled);
+            }
+            cur = addDaysStr(cur, 1);
+        }
+
+        const count = totalScheduled.length;
+        const message = count > 0
+            ? `${count} sessions du Programme 3h planifiées pour la semaine du ${start} au ${end}.`
+            : `Le Programme 3h est déjà entièrement positionné pour la semaine du ${start} au ${end}.`;
+
+        return {
+            success: true,
+            scheduled: totalScheduled,
+            count,
+            weekStart: start,
+            weekEnd: end,
+            message
+        };
+    }
 }

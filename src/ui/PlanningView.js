@@ -90,6 +90,8 @@ export class PlanningView {
         endOfWeek.setDate(startOfWeek.getDate() + 6);
         const weekStartStr = startOfWeek.toLocaleDateString('fr-CA');
         const weekEndStr = endOfWeek.toLocaleDateString('fr-CA');
+        this.currentWeekStartStr = weekStartStr;
+        this.currentWeekEndStr = weekEndStr;
 
         // --- CALCUL MOIS ---
         const monthNames = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
@@ -738,7 +740,10 @@ export class PlanningView {
                 const oldHtml = btnPlanRev.innerHTML;
                 btnPlanRev.innerHTML = '<i class="bi bi-hourglass-split"></i> Planification...';
                 try {
-                    const res = await this.app.scheduleWeeklyCourseRevisions();
+                    const res = await this.app.scheduleWeeklyCourseRevisions({
+                        weekStart: this.currentWeekStartStr,
+                        weekEnd: this.currentWeekEndStr
+                    });
                     if (this.app.notificationService) {
                         await this.app.notificationService.requestPermission();
                     }
@@ -761,9 +766,12 @@ export class PlanningView {
                 Motion.buttonTap(btnPlanProg180);
                 btnPlanProg180.disabled = true;
                 const oldHtml = btnPlanProg180.innerHTML;
-                btnPlanProg180.innerHTML = '<i class="bi bi-hourglass-split"></i> Planification 3h...';
+                btnPlanProg180.innerHTML = '<i class="bi bi-hourglass-split"></i> Planification 3h (Semaine)...';
                 try {
-                    const res = await this.app.scheduleDailyProgram180();
+                    const res = await this.app.scheduleWeeklyProgram180({
+                        weekStart: this.currentWeekStartStr,
+                        weekEnd: this.currentWeekEndStr
+                    });
                     if (this.app.notificationService) {
                         await this.app.notificationService.requestPermission();
                     }
@@ -1296,7 +1304,11 @@ export class PlanningView {
                 subjectId: tr.querySelector('.tt-subject') ? tr.querySelector('.tt-subject').value : undefined
             }));
             try {
-                const res = await this.app.applyTimetableImport(preview, { rows });
+                const res = await this.app.applyTimetableImport(preview, {
+                    rows,
+                    autoScheduleRevisions: true,
+                    autoScheduleProgram180: true
+                });
                 ui.onSaved();
                 const extra = [];
                 if (res.replaced) extra.push(`${res.replaced} ancien(s) cours de cette semaine remplacé(s).`);
@@ -1306,7 +1318,7 @@ export class PlanningView {
                     <div class="text-center p-4">
                         <i class="bi bi-check-circle tt-success-icon"></i>
                         <strong>${escapeHtml(res.count)} cours enregistré(s)</strong> pour la semaine du ${escapeHtml(fmt(res.weekStart))}.
-                        <p class="modal-hint mt-2">Le coach suit maintenant l'avancement de tes cours.</p>
+                        <p class="modal-hint mt-2">Le Programme 3h et les révisions de la semaine ont été automatiquement calculés et planifiés dans tes créneaux libres.</p>
                         ${extra.map(x => `<p class="planning-flag-warning mt-1">${escapeHtml(x)}</p>`).join('')}
                         <div class="modal-actions justify-center border-0 mt-4">
                             <button type="button" class="btn btn-primary tt-done">Fermer</button>

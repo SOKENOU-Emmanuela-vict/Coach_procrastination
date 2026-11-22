@@ -840,6 +840,13 @@ export class App {
                 AppLogger.error("Auto revision après import: " + e.message);
             }
         }
+        if (choices && choices.autoScheduleProgram180) {
+            try {
+                await this.scheduleWeeklyProgram180({ weekStart: res.weekStart, weekEnd: res.weekEnd });
+            } catch (e) {
+                AppLogger.error("Auto programme 3h après import: " + e.message);
+            }
+        }
         return res;
     }
 
@@ -900,6 +907,33 @@ export class App {
     }
 
     /**
+     * Planifie les 5 blocs du Programme 3h sur l'ensemble de la semaine dans les créneaux libres.
+     */
+    async scheduleWeeklyProgram180({ weekStart = null, weekEnd = null } = {}) {
+        const start = weekStart || CourseRevisionScheduler.mondayOf(this._todayStr());
+        const end = weekEnd || addDaysStr(start, 6);
+        const result = await this.courseRevisionScheduler.scheduleWeeklyProgram180({
+            weekStart: start,
+            weekEnd: end
+        });
+
+        if (result.scheduled && result.scheduled.length > 0 && this.notificationService) {
+            await this.notificationService.scheduleWeekReminders(result.scheduled, 15);
+        }
+
+        if (this.state && this.state.calendarData) {
+            this.state.calendarData.events = await this.planningEngine.getEvents();
+        }
+        this.state.todayEvents = await this.planningEngine.getEventsForDate(this._todayStr());
+
+        if (this.router && this.router.currentView === 'planning') {
+            await this.renderView('planning');
+        }
+
+        return result;
+    }
+
+    /**
      * Après un import validé : le coach confirme dans le chat ce qu'il a reçu (cours, avancement) et
      * clôt le rappel « emploi du temps à importer » de cette semaine.
      */
@@ -915,7 +949,10 @@ export class App {
             ? ` (${res.groupsFound.join(', ')})`
             : (res.group ? ` (${res.group})` : ' (aucun groupe détecté)');
         const countText = res.count > 1 ? `${res.count} cours ajoutés à ton planning` : (res.count === 1 ? '1 cours ajouté à ton planning' : 'aucun cours ajouté');
-        const parts = [`Bien reçu : emploi du temps de la semaine du ${d}/${m}${groupDesc}, ${countText}.`];
+        const parts = [
+            `Bien reçu : emploi du temps de la semaine du ${d}/${m}${groupDesc}, ${countText}.`,
+            "Le Programme 3h (Formations, Projet, Anglais, Lecture, Bilan) et les révisions de la semaine ont été automatiquement calculés et planifiés dans tes créneaux libres !"
+        ];
         if (next) parts.push(`Prochain cours : ${next.title} ${next.date === today ? "aujourd'hui" : this._frDate(next.date)} à ${next.startTime}.`);
         if (progress.length) parts.push(`Avancement : ${progress.join(' ; ')}.`);
         parts.push("Dis-moi dès que tu connais la date d'un examen (ex. « examen de Structures algébriques le 15/10 »).");
