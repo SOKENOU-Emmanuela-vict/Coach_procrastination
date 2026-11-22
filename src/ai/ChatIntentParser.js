@@ -29,6 +29,7 @@ const KINDS = [
     { re: /\b(interro|interrogation|test)\b/, type: 'Interrogation' },
     { re: /\b(devoir|dm)\b/, type: 'Devoir' },
     { re: /\b(tp note|projet note|soutenance)\b/, type: 'Projet' },
+    { re: /\b(expose|exposes|presentation|presentations|oral|oraux)\b/, type: 'Exposé' },
     { re: /\b(examen|examens|exam|exams|evaluation|epreuve|compo|composition)\b/, type: 'Examen' }
 ];
 
