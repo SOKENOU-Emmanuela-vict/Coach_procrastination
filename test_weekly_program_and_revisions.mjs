@@ -101,9 +101,12 @@ async function run() {
     assert(!!monEnglish, 'Session d\'anglais bien présente le lundi');
     assert(monEnglish.duration === 45, 'Durée de la session d\'anglais = 45 min');
 
-    // Test 3: Idempotence : si on réexécute, aucun doublon
-    const repeatRes = await scheduler.scheduleWeeklyProgram180({ weekStart, weekEnd });
-    assert(repeatRes.count === 0, 'Réexécution idempotente: 0 nouveaux blocs ajoutés (aucun doublon)');
+    // Test 3: Idempotence et remplacement
+    const repeatResNoReplace = await scheduler.scheduleWeeklyProgram180({ weekStart, weekEnd, replaceExisting: false });
+    assert(repeatResNoReplace.count === 0, 'Avec replaceExisting: false -> 0 nouveaux blocs ajoutés (aucun doublon)');
+
+    const repeatResReplace = await scheduler.scheduleWeeklyProgram180({ weekStart, weekEnd, replaceExisting: true });
+    assert(repeatResReplace.count === 35, 'Avec replaceExisting: true -> les 35 blocs sont recalculés proprement sans empilement');
 
     console.log(`\n🎉 TOUS LES ${passed}/${total} TESTS HEBDOMADAIRES SONT PASSÉS AVEC SUCCÈS !`);
 }

@@ -210,7 +210,7 @@ export class CourseRevisionScheduler {
      * @param {Object} options
      * @param {string} [options.dateStr] - YYYY-MM-DD
      */
-    async scheduleDailyProgram180({ dateStr = null } = {}) {
+    async scheduleDailyProgram180({ dateStr = null, replaceExisting = false } = {}) {
         if (!this.planningEngine) {
             return { success: false, scheduled: [], count: 0, message: "PlanningEngine non disponible" };
         }
@@ -224,6 +224,7 @@ export class CourseRevisionScheduler {
                 duration: 50,
                 type: 'formation',
                 priority: 'high',
+                preferredStart: 480, // 08:00 (Matin Deep Work)
                 notes: "NVIDIA Deep Learning, Cisco IoT ou Kaggle ML (50 min)."
             },
             {
@@ -232,6 +233,7 @@ export class CourseRevisionScheduler {
                 duration: 45,
                 type: 'project',
                 priority: 'high',
+                preferredStart: 540, // 09:00 (Matin Deep Work)
                 notes: "Avancement sur l'un des 6 modules ou étude comparative Phase 1 (45 min)."
             },
             {
@@ -240,6 +242,7 @@ export class CourseRevisionScheduler {
                 duration: 45,
                 type: 'language',
                 priority: 'medium',
+                preferredStart: 600, // 10:00 (Routine linguistique)
                 notes: "10m Vocabulaire, 10m Écoute, 10m Prononciation, 15m Conversation (45 min)."
             },
             {
@@ -248,6 +251,7 @@ export class CourseRevisionScheduler {
                 duration: 25,
                 type: 'reading',
                 priority: 'medium',
+                preferredStart: 1200, // 20:00 (Soirée détente après cours/dîner)
                 notes: "Lecture libre de 25 min parmi les 6 livres du programme."
             },
             {
@@ -256,21 +260,29 @@ export class CourseRevisionScheduler {
                 duration: 15,
                 type: 'bilan',
                 priority: 'high',
+                preferredStart: 1290, // 21:30 (Clôture et bilan de la journée)
                 notes: "Synthèse de la journée, pas personnel & pas professionnel (15 min)."
             }
         ];
 
         // 1. Récupérer les événements existants de ce jour
         const allEvents = (await this.planningEngine.getEvents()) || [];
-        const dayEvents = allEvents.filter(e => e.date === targetDate);
+        let dayEvents = allEvents.filter(e => e.date === targetDate);
 
-        // 2. Vérifier les blocs déjà planifiés pour éviter les doublons
+        // 2. Vérifier les blocs déjà planifiés pour éviter les doublons (ou remplacer si demandé)
         const scheduled = [];
-        const existingProgramEvents = dayEvents.filter(e => e.source === 'program_180');
+        let existingProgramEvents = dayEvents.filter(e => e.source === 'program_180');
 
-        // Créneaux horaires prioritaires selon l'heure de la journée (12h-14h, 17h-22h30)
-        // On explore les minutes de la journée (08:00 à 22:30 = 480 à 1350)
-        let currentScanMinute = 480; // 08:00
+        if (replaceExisting && existingProgramEvents.length > 0) {
+            for (const ev of existingProgramEvents) {
+                await this.planningEngine.deleteEvent(ev.id);
+            }
+            dayEvents = dayEvents.filter(e => e.source !== 'program_180');
+            existingProgramEvents = [];
+        }
+
+        // Créneaux horaires prioritaires selon l'heure de la journée (08:00 à 22:30 = 480 à 1350)
+        let currentMorningScanMinute = 480; // 08:00
         const endScanMinute = 1350;   // 22:30
 
         const activeIntervals = [
@@ -292,31 +304,46 @@ export class CourseRevisionScheduler {
             const dur = block.duration;
             let bookedSlot = null;
 
-            // Scanner minute par minute pour trouver une plage continue libre
-            for (let m = currentScanMinute; m + dur <= endScanMinute; m += 15) {
-                const slotStart = m;
-                const slotEnd = m + dur;
+            const scanForSlot = (startMin) => {
+                for (let m = startMin; m + dur <= endScanMinute; m += 15) {
+                    const slotStart = m;
+                    const slotEnd = m + dur;
 
-                const hasConflict = activeIntervals.some(inter => {
-                    return (slotStart < inter.end && inter.start < slotEnd);
-                });
+                    const hasConflict = activeIntervals.some(inter => {
+                        return (slotStart < inter.end && inter.start < slotEnd);
+                    });
 
-                if (!hasConflict) {
-                    bookedSlot = {
-                        start: slotStart,
-                        end: slotEnd,
-                        startTime: this._minutesToTime(slotStart),
-                        endTime: this._minutesToTime(slotEnd)
-                    };
-                    // Marquer l'intervalle comme occupé
-                    activeIntervals.push({ start: slotStart, end: slotEnd });
-                    // Avancer le scan avec un tampon de 10 min
-                    currentScanMinute = slotEnd + 10;
-                    break;
+                    if (!hasConflict) {
+                        return {
+                            start: slotStart,
+                            end: slotEnd,
+                            startTime: this._minutesToTime(slotStart),
+                            endTime: this._minutesToTime(slotEnd)
+                        };
+                    }
                 }
+                return null;
+            };
+
+            // 1. Chercher d'abord dans la plage idéale du bloc
+            const prefStart = Math.max(
+                block.preferredStart < 1000 ? currentMorningScanMinute : 480,
+                block.preferredStart || 480
+            );
+            bookedSlot = scanForSlot(prefStart);
+
+            // 2. Repli : si non disponible dans sa plage préférée, chercher le premier créneau libre de la journée
+            if (!bookedSlot) {
+                bookedSlot = scanForSlot(480);
             }
 
             if (bookedSlot) {
+                // Marquer l'intervalle comme occupé
+                activeIntervals.push({ start: bookedSlot.start, end: bookedSlot.end });
+                if (bookedSlot.end < 1000) {
+                    currentMorningScanMinute = bookedSlot.end + 10;
+                }
+
                 const stamp = Date.now() + scheduled.length;
                 const progEvent = new Event({
                     id: `ev_prog180_${targetDate}_${block.key}_${stamp}`,
@@ -359,7 +386,7 @@ export class CourseRevisionScheduler {
      * @param {string} [options.weekEnd] - YYYY-MM-DD (dimanche)
      * @returns {Promise<{ success: boolean, scheduled: Array, count: number, message: string }>}
      */
-    async scheduleWeeklyProgram180({ weekStart = null, weekEnd = null } = {}) {
+    async scheduleWeeklyProgram180({ weekStart = null, weekEnd = null, replaceExisting = true } = {}) {
         if (!this.planningEngine) {
             return { success: false, scheduled: [], count: 0, message: "PlanningEngine non disponible" };
         }
@@ -370,7 +397,7 @@ export class CourseRevisionScheduler {
         const totalScheduled = [];
         let cur = start;
         while (cur <= end) {
-            const res = await this.scheduleDailyProgram180({ dateStr: cur });
+            const res = await this.scheduleDailyProgram180({ dateStr: cur, replaceExisting });
             if (res && res.scheduled && res.scheduled.length > 0) {
                 totalScheduled.push(...res.scheduled);
             }

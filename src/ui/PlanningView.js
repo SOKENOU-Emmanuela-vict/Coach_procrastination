@@ -123,22 +123,27 @@ export class PlanningView {
             if (durationMinutes <= 0) durationMinutes = 60;
 
             const top = (startH - 7) * 51 + (startM / 60) * 51;
-            const height = (durationMinutes / 60) * 51 - 2;
+            const isShort = durationMinutes < 35;
+            const isMicro = durationMinutes <= 20;
+            const minHeight = isMicro ? 22 : (isShort ? 26 : 0);
+            const height = Math.max((durationMinutes / 60) * 51 - 2, minHeight);
 
             const isSch = isSchool(e);
             const blockClass = isSch ? 'event-school' : (e.type === 'Force-N' ? 'event-force' : 'event-default');
+            const sizeClass = isMicro ? 'event-micro' : (isShort ? 'event-short' : '');
 
             return `
-            <div class="planning-event-block ${blockClass}" style="left: calc(60px + ${dayIndex} * ((100% - 60px) / 7) + 2px); width: calc(((100% - 60px) / 7) - 4px); top: ${top}px; height: ${height}px;">
+            <div class="planning-event-block ${blockClass} ${sizeClass}" style="left: calc(60px + ${dayIndex} * ((100% - 60px) / 7) + 2px); width: calc(((100% - 60px) / 7) - 4px); top: ${top}px; height: ${height}px;" title="${escapeHtml(e.title || e.type)} (${escapeHtml(e.startTime)} - ${escapeHtml(e.endTime || '')})">
                 <div class="planning-event-block-header">
                     <strong class="planning-event-block-title">${escapeHtml(e.title || e.type)}</strong>
+                    ${isShort ? `<span class="planning-event-block-time-inline">${escapeHtml(e.startTime)}</span>` : ''}
                     <div class="planning-event-block-actions">
                         ${isSch ? `<button type="button" class="btn-start-focus planning-icon-btn icon-focus" data-id="${escapeHtml(e.id)}" title="Démarrer une session"><i class="bi bi-play-fill"></i></button>` : ''}
                         <button type="button" class="btn-edit-event planning-icon-btn" data-id="${escapeHtml(e.id)}" title="Modifier"><i class="bi bi-pencil"></i></button>
                         <button type="button" class="btn-delete-event planning-icon-btn icon-del" data-id="${escapeHtml(e.id)}" title="Supprimer"><i class="bi bi-trash"></i></button>
                     </div>
                 </div>
-                <span class="planning-event-block-time">${escapeHtml(e.startTime)} - ${escapeHtml(e.endTime || '')}</span>
+                ${!isShort ? `<span class="planning-event-block-time">${escapeHtml(e.startTime)} - ${escapeHtml(e.endTime || '')}</span>` : ''}
             </div>
             `;
         }).join('');
