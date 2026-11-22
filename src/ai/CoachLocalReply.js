@@ -152,6 +152,11 @@ export class CoachLocalReply {
             return 'plan_daily_program_180';
         }
 
+        // 9. Connaissances et périmètre du Coach
+        if (/pourquoi.*(coach|tu).*(pas|pas\s+au\s+courant|sais?\s+pas|au\s+courant|tout\s+savoir)|que\s+sais\s*tu|tu\s+es\s+au\s+courant\s+de\s+quoi|tu\s+sais\s+quoi/.test(q)) {
+            return 'coach_knowledge_scope';
+        }
+
         return null;
     }
 
@@ -620,6 +625,29 @@ export class CoachLocalReply {
                 message,
                 question: null,
                 facts: { topic: 'daily_program_180', count: progEvents.length }
+            };
+        }
+
+        // 1.1.8 Périmètre et connaissances globales du Coach
+        if (exactIntent === 'coach_knowledge_scope') {
+            const userProfile = context.user || {};
+            const filiere = userProfile.field || userProfile.filiere || 'Intelligence Artificielle (IA)';
+            const groupe = userProfile.group || 'Groupe 2';
+            const allEvents = [...sessions, ...(planning.events || []), ...(context.temporalEvents || [])];
+            const coursesCount = allEvents.filter(e => e && (e.type === 'course' || e.isSchool)).length;
+
+            const answerText = `Je suis désormais connecté à l'ensemble de ton système Learning OS ! Voici tout ce que je supervise :
+• Cursus officiel : ${filiere} (L2), ${groupe} à l'IFRI.
+• Emploi du temps & Cours : ${coursesCount} séances universitaires synchronisées cette semaine (avec suivi des heures faites/restantes).
+• Programme Quotidien 3h : Tes 5 blocs quotidiens (Formations Tech, Grand Projet, Anglais 4 Piliers, Lecture, Bilan).
+• Langues : Anglais (Routine des 4 Piliers quotidienne + pratique).
+• Projets & Livres : Grand Projet IoT & IA et tes lectures de développement personnel.
+• Anti-procrastination : Suivi de ton streak, de ton niveau d'énergie et de ton bilan du soir.`;
+            const message = [statusLine, answerText].filter(Boolean).join('\n');
+            return {
+                message,
+                question: null,
+                facts: { topic: 'coach_scope', connected: true }
             };
         }
 

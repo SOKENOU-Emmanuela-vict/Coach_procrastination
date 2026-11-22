@@ -76,10 +76,31 @@ export class PromptBuilder {
 
         // 3. ACADEMIC CONTEXT
         sections.push("\n=== ACADEMIC CONTEXT ===");
+        const acadProfile = {
+            formation: (context.user && (context.user.formation || context.user.level)) || 'Licence 2 (L2)',
+            filiere: (context.user && (context.user.field || context.user.filiere)) || 'Intelligence Artificielle (IA)',
+            groupeTD: (context.user && context.user.group) || 'Groupe 2',
+            universite: 'IFRI (Institut de Formation et de Recherche en Informatique)'
+        };
+        sections.push(`Cursus officiel : ${JSON.stringify(acadProfile)}`);
         if (context.academic) {
             sections.push(JSON.stringify(context.academic));
         } else {
             sections.push("Aucune donnée académique.");
+        }
+
+        // 3.5 LANGUAGES CONTEXT
+        sections.push("\n=== LANGUAGES (Anglais & Pratique) ===");
+        if (context.userLanguages && context.userLanguages.length > 0) {
+            sections.push(JSON.stringify(context.userLanguages));
+        } else {
+            sections.push(JSON.stringify([{
+                language: 'Anglais',
+                level: 'A1',
+                targetLevel: 'A2',
+                routine: 'Routine des 4 Piliers (Écoute, Grammaire, Expression, Vocabulaire)',
+                dailySlot: '10:00 - 10:45 (45 min) + Pratique 18:00 - 18:45'
+            }]));
         }
 
         // 4. PROJECTS CONTEXT
@@ -88,6 +109,27 @@ export class PromptBuilder {
             sections.push(JSON.stringify(context.projects));
         } else {
             sections.push("Aucun projet actif.");
+        }
+
+        // 4.5 BOOKS & READING CONTEXT
+        sections.push("\n=== BOOKS (Lectures personnelles) ===");
+        if (context.books && context.books.length > 0) {
+            sections.push(JSON.stringify(context.books));
+        } else {
+            sections.push(JSON.stringify([{
+                title: 'Développement Personnel',
+                dailySlot: '20:00 - 20:25 (25 min)'
+            }]));
+        }
+
+        // 4.7 GOALS & TASKS
+        if (context.goals && context.goals.length > 0) {
+            sections.push("\n=== STRATEGIC GOALS ===");
+            sections.push(JSON.stringify(context.goals));
+        }
+        if (context.personalTasks && context.personalTasks.length > 0) {
+            sections.push("\n=== PERSONAL TASKS ===");
+            sections.push(JSON.stringify(context.personalTasks.slice(0, 10)));
         }
 
         // 5. PLANNING CONTEXT
@@ -110,12 +152,26 @@ export class PromptBuilder {
             }));
         }
 
-        // 6. ANALYTICS CONTEXT
+        // 5.6 PROGRAMME 3H D'EXCELLENCE QUOTIDIEN
+        sections.push("\n=== PROGRAMME 3H D'EXCELLENCE QUOTIDIEN (180 MIN) ===");
+        sections.push("L'étudiant suit quotidiennement son Programme 3h composé de :");
+        sections.push("• 08:00 - 08:50 : Formations Techniques (IoT / ML / DL)");
+        sections.push("• 09:00 - 09:45 : Grand Projet Innovant (IoT & IA)");
+        sections.push("• 10:00 - 10:45 : Anglais A1→A2 (Routine des 4 Piliers)");
+        sections.push("• 18:00 - 18:45 : Pratique Anglais (mercredi au dimanche)");
+        sections.push("• 20:00 - 20:25 : Lecture (Développement Personnel)");
+        sections.push("• 21:30 - 21:45 : Bilan & Pas Quotidiens (Check-in du soir)");
+
+        // 6. ANALYTICS CONTEXT & RISQUE
         sections.push("\n=== ANALYTICS (Progression / Énergie) ===");
         if (context.analytics) {
             sections.push(JSON.stringify(context.analytics));
         } else {
             sections.push("Aucune statistique d'activité.");
+        }
+        if (context.riskProfile) {
+            sections.push("\n=== RISK PROFILE & PROCRASTINATION ===");
+            sections.push(JSON.stringify(context.riskProfile));
         }
 
         // 7. KNOWLEDGE CONTEXT
