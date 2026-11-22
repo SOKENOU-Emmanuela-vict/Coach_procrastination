@@ -775,6 +775,7 @@ export class App {
         const preview = await this.timetableImporter.extractFromSource({
             ...params,
             group: params.group || profile.groupe || DEFAULT_GROUP,
+            filiere: params.filiere || profile.filiere || null,
             referenceDate: params.referenceDate || this._todayStr(),
             subjects,
             semesterId: profile.currentSemesterId || 'sem_s3_26',
@@ -798,8 +799,9 @@ export class App {
 
     /** Aperçu recalculé pour un autre groupe (sans nouvel appel à Gemini). */
     async changeTimetableGroup(preview, group) {
+        const profile = await this._loadProfile();
         const subjects = (await this.academicEngine.getSubjects()) || [];
-        const updated = this.timetableImporter.selectGroup(preview, group, subjects);
+        const updated = this.timetableImporter.selectGroup(preview, group, subjects, profile?.filiere || null);
         this.pendingTimetablePreview = updated;
         return updated;
     }

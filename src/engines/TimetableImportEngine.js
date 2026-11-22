@@ -429,28 +429,34 @@ export class TimetableImportEngine {
      * Aperçu à valider : entrées du groupe choisi, reliées au cursus.
      * @returns {Object} preview { group, groupsFound, weekStart, weekEnd, rows, allEntries, warnings, replacesExistingImport }
      */
-    buildPreview(raw, { group = DEFAULT_GROUP, referenceDate = null, subjects = [], semesterId = null, fileName = null, existingImports = [] } = {}) {
+    buildPreview(raw, { group = DEFAULT_GROUP, filiere = null, referenceDate = null, subjects = [], semesterId = null, fileName = null, existingImports = [] } = {}) {
         const { entries, documentDate, warnings } = this.normalize(raw, { referenceDate });
         const preview = {
-            fileName, documentDate, referenceDate, semesterId,
+            fileName, documentDate, referenceDate, semesterId, filiere,
             allEntries: entries.map(e => ({ ...e })),
             groupsFound: [...new Set(entries.map(e => e.group).filter(Boolean))].sort(),
             baseWarnings: warnings,
             existingWeeks: (existingImports || []).map(i => i.weekStart)
         };
-        return this.selectGroup(preview, group, subjects);
+        return this.selectGroup(preview, group, subjects, filiere);
     }
 
     /** (Re)calcule les lignes de l'aperçu pour un groupe/filière, sans nouvel appel à Gemini. */
-    selectGroup(preview, group, subjects = []) {
+    selectGroup(preview, group, subjects = [], filiere = null) {
         const targetGroup = group || DEFAULT_GROUP;
         const anyGroup = preview.allEntries.some(e => e.group);
         let own = preview.allEntries.filter(e => !anyGroup || TimetableImportEngine.matchesGroup(e.group, targetGroup));
 
-        // Repli intelligent : si le groupe par défaut n'a rien donné mais que des filières existent, basculer sur la première
+        // Repli intelligent : si le groupe par défaut n'a rien donné mais que des filières existent, basculer sur la filière de l'étudiant si présente, sinon la première
         let effectiveGroup = targetGroup;
-        if (own.length === 0 && anyGroup && preview.groupsFound && preview.groupsFound.length > 0 && targetGroup === DEFAULT_GROUP) {
-            effectiveGroup = preview.groupsFound[0];
+        if (own.length === 0 && anyGroup && preview.groupsFound && preview.groupsFound.length > 0) {
+            const userFiliere = filiere || preview.filiere;
+            const matchingFiliere = userFiliere && preview.groupsFound.find(g => TimetableImportEngine.matchesGroup(g, userFiliere));
+            if (matchingFiliere) {
+                effectiveGroup = matchingFiliere;
+            } else if (targetGroup === DEFAULT_GROUP || targetGroup === 'Groupe 2') {
+                effectiveGroup = preview.groupsFound[0];
+            }
             own = preview.allEntries.filter(e => TimetableImportEngine.matchesGroup(e.group, effectiveGroup));
         }
 
@@ -594,9 +600,14 @@ export class TimetableImportEngine {
         const progress = CourseProgressEngine.compute(imports, { subjects });
         await this.storage.saveData('course_progress', { updatedAt: new Date().toISOString(), items: progress.items, bySubject: progress.bySubject });
 
-        // Groupe mémorisé dans le profil (fusion, sans écraser le reste)
+        // Groupe / filière mémorisé dans le profil (fusion, sans écraser le groupe TD par une filière)
         const profile = (await this.storage.loadData('user_profile')) || {};
-        if (profile.groupe !== preview.group) await this.storage.saveData('user_profile', { ...profile, groupe: preview.group });
+        const isTdGroup = /^(?:groupe\s*\d+|g\d+)$/i.test(preview.group);
+        if (isTdGroup && profile.groupe !== preview.group) {
+            await this.storage.saveData('user_profile', { ...profile, groupe: preview.group });
+        } else if (!isTdGroup && preview.group && profile.filiere !== preview.group) {
+            await this.storage.saveData('user_profile', { ...profile, filiere: preview.group });
+        }
 
         return {
             success: true,
@@ -662,37 +673,60 @@ export class TimetableImportEngine {
         }
     }
 
-    parseMarkdownTable(rawText, { defaultGroup = null } = {}) {
-        if (!rawText || typeof rawText !== 'string') return null;
-        const lines = rawText.split(/\r?\n/).filter(l => l.trim().startsWith('|'));
-        if (lines.length < 2) return null;
+    parseGridMatrix(rows, { defaultGroup = null } = {}) {
+        if (!Array.isArray(rows) || rows.length < 2) return null;
 
-        const headerCells = lines[0].split('|').map(c => c.trim()).filter(c => c.length > 0);
-        if (headerCells.length < 2) return null;
+        const daysPattern = "lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+        const weekdaysRegex = new RegExp(`\\b(${daysPattern})\\b`, 'i');
+
+        let headerRowIdx = -1;
+        let dayCols = {};
+
+        for (let r = 0; r < Math.min(rows.length, 10); r++) {
+            const row = rows[r];
+            if (!Array.isArray(row)) continue;
+            const matchedCols = {};
+            for (let c = 0; c < row.length; c++) {
+                const val = String(row[c] || '').trim();
+                if (weekdaysRegex.test(val)) {
+                    matchedCols[c] = val;
+                }
+            }
+            if (Object.keys(matchedCols).length >= 2) {
+                headerRowIdx = r;
+                dayCols = matchedCols;
+                break;
+            }
+        }
+
+        if (headerRowIdx === -1) return null;
 
         const entries = [];
-        const unreadLines = [];
         const FILIERES = ['GL&IM', 'SE&IOT', 'SEIOT', 'SI', 'GL', 'IA', 'IM'];
         const filierePattern = '(?:' + FILIERES.map(f => f.replace('&', '\\&')).join('|') + ')';
 
-        for (let r = 1; r < lines.length; r++) {
-            const rowLine = lines[r].trim();
-            if (/^\|[\s\-:|]+\|$/.test(rowLine)) continue;
+        for (let r = headerRowIdx + 1; r < rows.length; r++) {
+            const row = rows[r];
+            if (!Array.isArray(row) || row.length === 0) continue;
 
-            const cells = rowLine.split('|').map(c => c.trim());
-            if (cells.length > 0 && cells[0] === '') cells.shift();
-            if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+            let defaultStart = '08:00';
+            let defaultEnd = '13:00';
+            for (let c = 0; c < row.length; c++) {
+                if (dayCols[c] !== undefined) continue;
+                const val = String(row[c] || '').trim();
+                const timeMatch = val.match(/(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:à|a|-|–)\s*(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+                if (timeMatch) {
+                    defaultStart = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2] || '00'}`;
+                    defaultEnd = `${timeMatch[3].padStart(2, '0')}:${timeMatch[4] || '00'}`;
+                    break;
+                }
+            }
 
-            if (cells.length < 2) continue;
-            const timeHeader = cells[0];
-            const defaultTimeMatch = timeHeader.match(/(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:à|a|-|–)\s*(\d{1,2})\s*[h:]\s*(\d{2})?/i);
-            let defaultStart = defaultTimeMatch ? `${defaultTimeMatch[1].padStart(2, '0')}:${defaultTimeMatch[2] || '00'}` : '08:00';
-            let defaultEnd = defaultTimeMatch ? `${defaultTimeMatch[3].padStart(2, '0')}:${defaultTimeMatch[4] || '00'}` : '13:00';
-
-            for (let colIdx = 1; colIdx < cells.length; colIdx++) {
-                const dayLabel = headerCells[colIdx - 1];
-                if (!dayLabel) continue;
-                const cellText = cells[colIdx];
+            for (const [colIdxStr, dayLabel] of Object.entries(dayCols)) {
+                const colIdx = parseInt(colIdxStr, 10);
+                const cellVal = row[colIdx];
+                if (cellVal === null || cellVal === undefined) continue;
+                const cellText = String(cellVal).replace(/\r?\n/g, ' ').trim();
                 if (!cellText) continue;
 
                 const filiereRegex = new RegExp(`\\b(${filierePattern})\\b`, 'gi');
@@ -767,7 +801,25 @@ export class TimetableImportEngine {
                 }
             }
         }
-        return entries.length > 0 ? { entries, unreadLines } : null;
+
+        return entries.length > 0 ? { entries, unreadLines: [] } : null;
+    }
+
+    parseMarkdownTable(rawText, { defaultGroup = null } = {}) {
+        if (!rawText || typeof rawText !== 'string') return null;
+        const lines = rawText.split(/\r?\n/).filter(l => l.trim().startsWith('|'));
+        if (lines.length < 2) return null;
+
+        const rows = [];
+        for (const line of lines) {
+            if (/^\|[\s\-:|]+\|$/.test(line.trim())) continue;
+            const cells = line.split('|').map(c => c.trim());
+            if (cells.length > 0 && cells[0] === '') cells.shift();
+            if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+            if (cells.length > 0) rows.push(cells);
+        }
+
+        return this.parseGridMatrix(rows, { defaultGroup });
     }
 
     parseTextSchedule(rawText, { defaultGroup = null } = {}) {
@@ -862,32 +914,47 @@ export class TimetableImportEngine {
         if (!rows || rows.length < 2) {
             return { entries: [], unreadLines: [] };
         }
-        const headerRow = rows[0].map(c => TextNormalizer.forMatching(String(c || '')));
-        
-        const colMap = {};
-        headerRow.forEach((col, idx) => {
-            if (/^(jour|day|date)$/.test(col)) colMap.day = idx;
-            else if (/^(debut|start|heuredebut|horairedebut)$/.test(col)) colMap.startTime = idx;
-            else if (/^(fin|end|heurefin|horairefin)$/.test(col)) colMap.endTime = idx;
-            else if (/^(matiere|cours|subject|course|title|intitule)$/.test(col)) colMap.title = idx;
-            else if (/^(salle|room|lieu)$/.test(col)) colMap.room = idx;
-            else if (/^(groupe|group|grp)$/.test(col)) colMap.group = idx;
-            else if (/^(enseignant|teacher|professeur|prof)$/.test(col)) colMap.teacher = idx;
-            else if (/^(code|codematiere|codecours)$/.test(col)) colMap.code = idx;
-            else if (/^(heuresfaites|done|hfaites)$/.test(col)) colMap.hoursDone = idx;
-            else if (/^(heurestotal|total|htotal)$/.test(col)) colMap.hoursTotal = idx;
-        });
 
-        const hasRequired = colMap.day !== undefined && colMap.startTime !== undefined && colMap.endTime !== undefined && colMap.title !== undefined;
-        if (!hasRequired) {
-            const textLines = rows.slice(1).map(r => r.filter(c => c !== null && c !== undefined && String(c).trim() !== '').join(' : '));
+        const gridRes = this.parseGridMatrix(rows, { defaultGroup });
+        if (gridRes && gridRes.entries && gridRes.entries.length > 0) {
+            return gridRes;
+        }
+
+        let headerRowIdx = -1;
+        let colMap = {};
+        for (let r = 0; r < Math.min(rows.length, 5); r++) {
+            const row = rows[r];
+            if (!Array.isArray(row)) continue;
+            const currentMap = {};
+            row.forEach((c, idx) => {
+                const col = String(c || '').trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                if (/^(jour|day|date)$/.test(col)) currentMap.day = idx;
+                else if (/^(debut|start|heuredebut|horairedebut)$/.test(col)) currentMap.startTime = idx;
+                else if (/^(fin|end|heurefin|horairefin)$/.test(col)) currentMap.endTime = idx;
+                else if (/^(matiere|cours|subject|course|title|intitule)$/.test(col)) currentMap.title = idx;
+                else if (/^(salle|room|lieu)$/.test(col)) currentMap.room = idx;
+                else if (/^(groupe|group|grp)$/.test(col)) currentMap.group = idx;
+                else if (/^(enseignant|teacher|professeur|prof)$/.test(col)) currentMap.teacher = idx;
+                else if (/^(code|codematiere|codecours)$/.test(col)) currentMap.code = idx;
+                else if (/^(heuresfaites|done|hfaites)$/.test(col)) currentMap.hoursDone = idx;
+                else if (/^(heurestotal|total|htotal)$/.test(col)) currentMap.hoursTotal = idx;
+            });
+            if (currentMap.day !== undefined && currentMap.startTime !== undefined && currentMap.endTime !== undefined && currentMap.title !== undefined) {
+                headerRowIdx = r;
+                colMap = currentMap;
+                break;
+            }
+        }
+
+        if (headerRowIdx === -1) {
+            const textLines = rows.map(r => (Array.isArray(r) ? r : []).filter(c => c !== null && c !== undefined && String(c).trim() !== '').join(' : '));
             return this.parseTextSchedule(textLines.join('\n'), { defaultGroup });
         }
 
         const entries = [];
         const unreadLines = [];
 
-        for (let i = 1; i < rows.length; i++) {
+        for (let i = headerRowIdx + 1; i < rows.length; i++) {
             const r = rows[i];
             if (!r || r.every(c => c === null || c === undefined || String(c).trim() === '')) continue;
             const dayLabel = r[colMap.day] ? String(r[colMap.day]).trim() : '';
@@ -930,9 +997,22 @@ export class TimetableImportEngine {
         const XLSX = await this._loadXLSX();
         const isArrayBuf = typeof ArrayBuffer !== 'undefined' && bufferOrArrayBuffer instanceof ArrayBuffer;
         const wb = XLSX.read(bufferOrArrayBuffer, { type: isArrayBuf ? 'array' : 'buffer' });
-        const sheet = wb.Sheets[wb.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-        return this._parseTableRows(rows, { defaultGroup });
+
+        let bestResult = { entries: [], unreadLines: [] };
+        for (const sheetName of wb.SheetNames) {
+            const sheet = wb.Sheets[sheetName];
+            if (!sheet) continue;
+            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+            if (!rows || rows.length < 2) continue;
+            const res = this._parseTableRows(rows, { defaultGroup });
+            if (res && res.entries && res.entries.length > 0) {
+                return res;
+            }
+            if (res && res.unreadLines && res.unreadLines.length > bestResult.unreadLines.length) {
+                bestResult = res;
+            }
+        }
+        return bestResult;
     }
 
     async parseDocx(bufferOrArrayBuffer, { defaultGroup = null } = {}) {
@@ -979,7 +1059,7 @@ export class TimetableImportEngine {
         return { entries, unreadLines: [] };
     }
 
-    async extractFromSource({ type, text, csv, buffer, gridRows, fileName = null, group = DEFAULT_GROUP, referenceDate = null, subjects = [], semesterId = null, existingImports = [] } = {}) {
+    async extractFromSource({ type, text, csv, buffer, gridRows, fileName = null, group = DEFAULT_GROUP, filiere = null, referenceDate = null, subjects = [], semesterId = null, existingImports = [] } = {}) {
         let result = { entries: [], unreadLines: [] };
         if (type === 'text') {
             result = this.parseTextSchedule(text, { defaultGroup: group });
@@ -1003,7 +1083,7 @@ export class TimetableImportEngine {
 
         const preview = this.buildPreview(
             { entries: result.entries },
-            { group, referenceDate, subjects, semesterId, fileName, existingImports }
+            { group, filiere, referenceDate, subjects, semesterId, fileName, existingImports }
         );
         preview.unreadLines = result.unreadLines || [];
         if (preview.unreadLines.length > 0) {
