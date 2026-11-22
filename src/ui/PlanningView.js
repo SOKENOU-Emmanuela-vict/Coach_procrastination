@@ -132,10 +132,27 @@ export class PlanningView {
             const blockClass = isSch ? 'event-school' : (e.type === 'Force-N' ? 'event-force' : 'event-default');
             const sizeClass = isMicro ? 'event-micro' : (isShort ? 'event-short' : '');
 
+            let displayTitle = String(e.title || e.type || '').trim();
+            if (/^lecture\s*:\s*d[ée]veloppement/i.test(displayTitle)) {
+                displayTitle = 'Lecture';
+            } else if (/^bilan\s*&?\s*pas/i.test(displayTitle)) {
+                displayTitle = 'Bilan & Pas';
+            } else if (/^grand\s+projet/i.test(displayTitle)) {
+                displayTitle = 'Grand Projet';
+            } else if (/^formations?\s+techniques?/i.test(displayTitle)) {
+                displayTitle = 'Formations Tech.';
+            } else if (/^anglais\s+a1/i.test(displayTitle)) {
+                displayTitle = 'Anglais 4 Piliers';
+            } else if (/^pratique\s+anglais/i.test(displayTitle)) {
+                displayTitle = 'Pratique Anglais';
+            } else if (/^r[ée]vision\s*:\s*/i.test(displayTitle)) {
+                displayTitle = displayTitle.replace(/^r[ée]vision\s*:\s*/i, 'Rév. ');
+            }
+
             return `
             <div class="planning-event-block ${blockClass} ${sizeClass}" style="left: calc(60px + ${dayIndex} * ((100% - 60px) / 7) + 2px); width: calc(((100% - 60px) / 7) - 4px); top: ${top}px; height: ${height}px;" title="${escapeHtml(e.title || e.type)} (${escapeHtml(e.startTime)} - ${escapeHtml(e.endTime || '')})">
                 <div class="planning-event-block-header">
-                    <strong class="planning-event-block-title">${escapeHtml(e.title || e.type)}</strong>
+                    <strong class="planning-event-block-title">${escapeHtml(displayTitle)}</strong>
                     ${isShort ? `<span class="planning-event-block-time-inline">${escapeHtml(e.startTime)}</span>` : ''}
                     <div class="planning-event-block-actions">
                         ${isSch ? `<button type="button" class="btn-start-focus planning-icon-btn icon-focus" data-id="${escapeHtml(e.id)}" title="Démarrer une session"><i class="bi bi-play-fill"></i></button>` : ''}

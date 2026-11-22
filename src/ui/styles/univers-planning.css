@@ -352,25 +352,49 @@
 .planning-event-block-header {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
     gap: 2px;
+    width: 100%;
+    min-width: 0;
+    position: relative;
 }
 
 .planning-event-block-title {
     display: block;
-    text-overflow: ellipsis;
     white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.2;
     flex: 1;
+    min-width: 0;
     font-weight: 600;
+    font-size: 11px;
+}
+
+.planning-event-block.event-school .planning-event-block-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .planning-event-block-actions {
+    position: absolute;
+    top: 2px;
+    right: 2px;
     display: inline-flex;
+    align-items: center;
     gap: 3px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.88);
+    backdrop-filter: blur(2px);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.15s ease;
+    z-index: 15;
 }
 
 .planning-event-block:hover .planning-event-block-actions,
@@ -382,6 +406,8 @@
 .planning-event-block-time {
     opacity: 0.9;
     font-size: 10px;
+    margin-top: 2px;
+    white-space: nowrap;
 }
 
 .planning-icon-btn {
@@ -390,8 +416,17 @@
     color: #ffffff;
     cursor: pointer;
     font-size: 10px;
-    padding: 0;
+    padding: 2px;
+    border-radius: 3px;
     line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease;
+}
+
+.planning-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.25);
 }
 
 .planning-icon-btn.icon-focus {
