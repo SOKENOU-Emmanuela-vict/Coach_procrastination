@@ -39,6 +39,9 @@ export class Event {
             if (Number.isFinite(config.hoursDone)) this.hoursDone = config.hoursDone;
             if (Number.isFinite(config.hoursTotal)) this.hoursTotal = config.hoursTotal;
             if (config.importWeek) this.importWeek = config.importWeek;
+            if (config.notes) this.notes = config.notes;
+            if (config.studyMethod) this.studyMethod = config.studyMethod;
+            if (config.resourceLink) this.resourceLink = config.resourceLink;
 
             // Legacy compat
             this.impact = config.impact || 'bloc';

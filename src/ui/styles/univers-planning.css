@@ -349,6 +349,12 @@
     border-left: 3px solid #0f766e;
 }
 
+.planning-event-block.event-break {
+    background: #64748b;
+    border-left: 3px solid #475569;
+    opacity: 0.92;
+}
+
 .planning-event-block-header {
     display: flex;
     justify-content: space-between;

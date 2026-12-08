@@ -106,13 +106,13 @@ try {
     };
     const fakeContainer = {
         innerHTML: '',
-        addEventListener: () => {},
+        addEventListener: () => { },
         querySelectorAll: () => [],
         querySelector: () => null
     };
     global.document = {
         getElementById: (id) => (id === 'app-root' ? fakeContainer : null),
-        body: { className: '', classList: { add: () => {}, remove: () => {} } },
+        body: { className: '', classList: { add: () => { }, remove: () => { } } },
         querySelectorAll: () => [],
         querySelector: () => null
     };

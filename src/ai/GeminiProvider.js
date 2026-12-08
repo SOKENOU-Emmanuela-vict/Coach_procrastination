@@ -90,7 +90,7 @@ export async function diagnoseNetworkFailure(error, key = '') {
 
     // 1. Violation de la CSP détectée
     const recentCsp = (lastCspViolation && (Date.now() - lastCspViolation.timestamp < 10000)) ||
-                      (typeof window !== 'undefined' && window.__lastCspViolationForGemini);
+        (typeof window !== 'undefined' && window.__lastCspViolationForGemini);
     const isCsp = recentCsp || /securitypolicyviolation|content security policy|csp/i.test(raw) || (error && error.name === 'SecurityError');
     if (isCsp) {
         return {
@@ -265,7 +265,7 @@ export class GeminiProvider extends LLMProvider {
             try {
                 const err = await response.json();
                 if (err && err.error && err.error.message) raw = err.error.message;
-            } catch (_) {}
+            } catch (_) { }
             const d = describeGeminiFailure(response.status, raw);
             throw new GeminiError(d.text, { status: response.status, code: d.code, detail: this._safe(raw, key) });
         }

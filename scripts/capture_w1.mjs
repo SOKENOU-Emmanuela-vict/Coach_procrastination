@@ -55,7 +55,7 @@ async function capture() {
                     wsUrl = pageTarget.webSocketDebuggerUrl;
                     break;
                 }
-            } catch (_) {}
+            } catch (_) { }
         }
 
         if (!wsUrl) {
@@ -181,7 +181,7 @@ async function capture() {
         ws.close();
     } finally {
         chromeProcess.kill('SIGTERM');
-        try { fs.rmSync(testProfile, { recursive: true, force: true }); } catch (_) {}
+        try { fs.rmSync(testProfile, { recursive: true, force: true }); } catch (_) { }
     }
 }
 

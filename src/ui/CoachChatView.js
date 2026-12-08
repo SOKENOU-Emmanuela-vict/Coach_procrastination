@@ -37,7 +37,7 @@ export class CoachChatView {
         const suggestions = (Array.isArray(st.coachInsights) ? st.coachInsights : [])
             .filter(i => i && i.title !== 'Créneau de disponibilité')
             .slice(0, 2);
-        
+
         let html = `
 <div class="bureau coach-layout">
     <!-- SIDEBAR -->
@@ -126,7 +126,7 @@ export class CoachChatView {
             messages.forEach(msg => {
                 const isUser = msg.role === 'user';
                 const roleClass = isUser ? 'coach-message-user' : 'coach-message-assistant';
-                
+
                 html += `
                     <div class="coach-message ${roleClass}">
                         <div class="coach-message-content">
@@ -210,8 +210,8 @@ export class CoachChatView {
                     <div class="coach-panel-title">Tes Objectifs</div>
                     
                     <div class="coach-goals-list">
-                        ${(st.academicSubjects && st.academicSubjects.length > 0) 
-                            ? st.academicSubjects.slice(0, 3).map(sub => `
+                        ${(st.academicSubjects && st.academicSubjects.length > 0)
+                ? st.academicSubjects.slice(0, 3).map(sub => `
                                 <div class="coach-goal-item">
                                     <div class="coach-goal-header">
                                         <strong>${escapeHtml(sub.name.substring(0, 20))}${sub.name.length > 20 ? '...' : ''}</strong>
@@ -222,10 +222,10 @@ export class CoachChatView {
                                     </div>
                                 </div>
                             `).join('')
-                            : `
+                : `
                                 <div class="coach-empty-goals">Aucun objectif défini</div>
                             `
-                        }
+            }
                     </div>
                 </div>
 
@@ -332,9 +332,9 @@ export class CoachChatView {
                     sendMessage();
                 }
             });
-            
+
             // Auto-resize textarea logic
-            inputField.addEventListener('input', function() {
+            inputField.addEventListener('input', function () {
                 this.style.height = 'auto';
                 this.style.height = (this.scrollHeight < 120 ? this.scrollHeight : 120) + 'px';
             });
@@ -351,19 +351,19 @@ export class CoachChatView {
                     try {
                         const intentData = JSON.parse(decodeURIComponent(intentStr));
                         const isCheckIn = intentData.action === 'save_checkin';
-                        
+
                         // Ne pas utiliser PlanningIntent pour les checkins
                         const intentToPass = isCheckIn ? intentData : new PlanningIntent(intentData);
-                        
+
                         await this.app.acceptCoachSuggestion(intentToPass);
-                        
+
                         // Modifier les boutons visuellement
                         const actionsDiv = targetBtn.closest('.coach-intent-actions') || targetBtn.closest('.intent-actions');
                         const confirmMsg = isCheckIn ? 'Bilan enregistré !' : 'Planifié !';
                         if (actionsDiv) {
                             actionsDiv.innerHTML = `<div class="intent-feedback intent-feedback-success"><i class="bi bi-check2-circle"></i> ${confirmMsg}</div>`;
                         }
-                    } catch(err) {
+                    } catch (err) {
                         // Si le PlanningEngine refuse à cause d'un conflit (acceptCoachSuggestion lève désormais l'erreur)
                         const actionsDiv = targetBtn.closest('.coach-intent-actions') || targetBtn.closest('.intent-actions');
                         if (err.message && err.message.includes('CONFLICT')) {
@@ -437,9 +437,9 @@ export class CoachChatView {
                     keyWarning.textContent = '';
                 }
                 if (keyStatus) {
-                keyStatus.hidden = true;
-                keyStatus.textContent = '';
-            }
+                    keyStatus.hidden = true;
+                    keyStatus.textContent = '';
+                }
                 if (keyInput && typeof keyInput.focus === 'function') keyInput.focus();
             });
         }

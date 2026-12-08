@@ -52,7 +52,7 @@ class MockElement {
     constructor(id = '') { this.id = id; this.innerHTML = ''; }
     querySelectorAll() { return []; }
     querySelector() { return null; }
-    addEventListener() {}
+    addEventListener() { }
 }
 
 const mockContainer = new MockElement('app-root');

@@ -77,7 +77,7 @@ export class SchedulerEngine {
     async _buildSessionsFromEvents(dateStr) {
         const rawEvents = await this.storage.loadData('events');
         const events = Array.isArray(rawEvents) ? rawEvents : [];
-        const passiveTypes = ['course', 'cours', 'class', 'classe', 'cm', 'td', 'tp', 'lecture', 'lesson', 'tutorial', 'exam', 'examen', 'cc'];
+        const passiveTypes = ['course', 'cours', 'class', 'classe', 'cm', 'td', 'tp', 'lecture', 'lesson', 'tutorial', 'exam', 'examen', 'cc', 'break', 'pause'];
         const typeLabels = { revision: 'Révision', project: 'Projet', projet: 'Projet', langue: 'Langue', language: 'Langue', personal: 'Personnel', life: 'Life' };
 
         return events

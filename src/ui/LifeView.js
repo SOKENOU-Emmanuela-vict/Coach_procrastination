@@ -263,22 +263,35 @@ export class LifeView {
 
         </div>
 
-        <!-- LECTURES & DÉVELOPPEMENT PERSONNEL (PROGRAMME NOV-DÉC) -->
+        <!-- LECTURES & DÉVELOPPEMENT PERSONNEL -->
         <div class="life-card life-books-card">
             <div class="life-card-header">
                 <div class="life-card-title-wrap">
                     <i class="bi bi-book-half life-card-icon orange"></i>
                     <div>
-                        <h3 class="life-card-title">Lectures : Développement Personnel (Programme Nov–Déc)</h3>
-                        <p class="life-card-subtitle" style="font-size:0.85rem; color:var(--text-secondary); margin:0;">25 min de lecture quotidienne • 6 livres de fond • Idées clés & Applications personnelles</p>
+                        <h3 class="life-card-title">Lectures : Développement Personnel & Références</h3>
+                        <p class="life-card-subtitle" style="font-size:0.85rem; color:var(--text-secondary); margin:0;">
+                            25 min de lecture quotidienne • ${books.length} livres • Idées clés & Applications personnelles
+                        </p>
                     </div>
                 </div>
-                <div class="life-books-header-actions">
+                <div class="life-books-header-actions" style="display:flex; gap:8px; align-items:center;">
                     <span class="badge badge-info">${books.filter(b => b.status === 'finished').length}/${books.length} lus</span>
+                    <button type="button" class="btn-open-book-modal life-card-btn-add" title="Ajouter un livre">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
                 </div>
             </div>
             <div class="life-books-grid">
-                ${books.map(b => {
+                ${books.length === 0 ? `
+                    <div class="life-empty-state" style="padding:2rem; text-align:center; color:var(--text-secondary); grid-column:1 / -1;">
+                        <i class="bi bi-book" style="font-size:2.5rem; color:var(--accent-primary); opacity:0.6; display:block; margin-bottom:0.5rem;"></i>
+                        <p style="margin:0 0 1rem 0;">Aucun livre enregistré pour le moment.</p>
+                        <button type="button" class="btn btn-primary btn-sm btn-open-book-modal">
+                            <i class="bi bi-plus-lg"></i> Ajouter mon premier livre
+                        </button>
+                    </div>
+                ` : books.map(b => {
                     const total = b.totalPages || 300;
                     const read = b.pagesRead || 0;
                     const pct = Math.min(100, Math.round((read / total) * 100));
@@ -290,7 +303,7 @@ export class LifeView {
                         <div class="life-book-header">
                             <div class="life-book-info">
                                 <h4 class="life-book-title">${escapeHtml(b.title)}</h4>
-                                <p class="life-book-author"><i class="bi bi-person"></i> ${escapeHtml(b.author || 'Auteur')}</p>
+                                <p class="life-book-author"><i class="bi bi-person"></i> ${escapeHtml(b.author || 'Auteur non précisé')}</p>
                             </div>
                             ${statusBadge}
                         </div>
@@ -309,9 +322,12 @@ export class LifeView {
                             </div>
                         ` : ''}
                         <div class="life-book-actions">
+                            ${b.fileUrl ? `<a href="${b.fileUrl}" target="_blank" rel="noopener noreferrer" class="life-pill-btn" style="text-decoration:none; color:var(--accent-primary); font-weight:600;" title="Lire le livre en PDF"><i class="bi bi-file-earmark-pdf"></i> Lire PDF</a>` : ''}
+                            ${b.onlineUrl ? `<a href="${b.onlineUrl}" target="_blank" rel="noopener noreferrer" class="life-pill-btn" style="text-decoration:none;" title="Consulter en ligne"><i class="bi bi-box-arrow-up-right"></i> En ligne</a>` : ''}
                             <button type="button" class="btn-book-quick-add life-pill-btn" data-id="${escapeHtml(b.id)}" data-pages="10" title="Ajouter 10 pages">+10 p</button>
                             <button type="button" class="btn-book-quick-add life-pill-btn" data-id="${escapeHtml(b.id)}" data-pages="25" title="Ajouter 25 pages">+25 p</button>
-                            <button type="button" class="btn-edit-book life-kpi-action-btn" data-id="${escapeHtml(b.id)}" title="Éditer pages & applications"><i class="bi bi-pencil"></i></button>
+                            <button type="button" class="btn-edit-book life-kpi-action-btn" data-id="${escapeHtml(b.id)}" title="Modifier ce livre"><i class="bi bi-pencil"></i></button>
+                            <button type="button" class="btn-delete-book life-kpi-action-btn" data-id="${escapeHtml(b.id)}" title="Supprimer ce livre" style="color:var(--danger, #ef4444);"><i class="bi bi-trash"></i></button>
                         </div>
                     </div>
                     `;
@@ -546,44 +562,303 @@ export class LifeView {
             });
         });
 
-        // --- GESTION DES LIVRES (PROGRAMME) ---
+        // --- GESTION DES LIVRES ---
+        this.container.querySelectorAll('.btn-open-book-modal').forEach(btn => {
+            btn.addEventListener('click', () => {
+                Motion.buttonTap(btn);
+                this.openBookModal(null);
+            });
+        });
+
+        this.container.querySelectorAll('.btn-edit-book').forEach(btn => {
+            btn.addEventListener('click', () => {
+                Motion.buttonTap(btn);
+                const id = btn.getAttribute('data-id');
+                const book = books.find(b => b.id === id);
+                if (book) this.openBookModal(book);
+            });
+        });
+
+        this.container.querySelectorAll('.btn-delete-book').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                Motion.buttonTap(btn);
+                const id = btn.getAttribute('data-id');
+                const book = books.find(b => b.id === id);
+                const title = book ? book.title : 'ce livre';
+                if (confirm(`Supprimer définitivement "${title}" ?`)) {
+                    if (this.app.deleteBook) {
+                        await this.app.deleteBook(id);
+                    } else if (this.app.projectEngine) {
+                        await this.app.projectEngine.deleteBook(id);
+                    }
+                    if (this.app.state && this.app.projectEngine) {
+                        this.app.state.books = await this.app.projectEngine.getBooks();
+                    }
+                    await this.render(this.app.state);
+                }
+            });
+        });
+
         this.container.querySelectorAll('.btn-book-quick-add').forEach(btn => {
             btn.addEventListener('click', async () => {
                 Motion.buttonTap(btn);
                 const id = btn.getAttribute('data-id');
                 const addP = parseInt(btn.getAttribute('data-pages'), 10) || 10;
                 const book = books.find(b => b.id === id);
-                if (book && this.app.projectEngine) {
+                if (book) {
                     book.pagesRead = Math.min(book.totalPages || 300, (book.pagesRead || 0) + addP);
                     book.status = book.pagesRead >= (book.totalPages || 300) ? 'finished' : 'reading';
-                    await this.app.projectEngine.saveBook(book);
-                    this.render(this.app.state);
-                }
-            });
-        });
-
-        this.container.querySelectorAll('.btn-edit-book').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                Motion.buttonTap(btn);
-                const id = btn.getAttribute('data-id');
-                const book = books.find(b => b.id === id);
-                if (!book) return;
-                const newPages = prompt(`Pages lues pour "${book.title}" (sur ${book.totalPages}) :`, book.pagesRead || 0);
-                if (newPages !== null) {
-                    const parsedPages = Math.max(0, Math.min(book.totalPages, parseInt(newPages, 10) || 0));
-                    book.pagesRead = parsedPages;
-                    book.status = parsedPages >= book.totalPages ? 'finished' : (parsedPages > 0 ? 'reading' : 'to_read');
-                    const newNotes = prompt(`Idée clé ou application personnelle pour "${book.title}" :`, book.notes || (book.practicalApplications || []).join('; '));
-                    if (newNotes !== null) {
-                        book.notes = newNotes.trim();
-                        if (newNotes.trim()) book.practicalApplications = [newNotes.trim()];
-                    }
-                    if (this.app.projectEngine) {
+                    if (this.app.saveBook) {
+                        await this.app.saveBook(book);
+                    } else if (this.app.projectEngine) {
                         await this.app.projectEngine.saveBook(book);
                     }
-                    this.render(this.app.state);
+                    if (this.app.state && this.app.projectEngine) {
+                        this.app.state.books = await this.app.projectEngine.getBooks();
+                    }
+                    await this.render(this.app.state);
                 }
             });
         });
+    }
+
+    ensureBookModal() {
+        if (typeof document === 'undefined') return null;
+        let modal = document.getElementById('life-book-editor-modal');
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.id = 'life-book-editor-modal';
+        modal.className = 'modal-backdrop';
+        modal.hidden = true;
+        modal.style.display = 'none';
+        modal.innerHTML = `
+        <div class="modal-box">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <h3 id="book-modal-title" class="modal-title" style="margin:0; font-size:1.15rem; font-weight:700;">Ajouter un livre</h3>
+                <button type="button" id="book-modal-close-btn" class="academic-modal-close-btn" aria-label="Fermer" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--text-secondary); line-height:1;">&times;</button>
+            </div>
+            
+            <form id="life-book-form">
+                <input type="hidden" id="book-modal-id">
+
+                <div style="margin-bottom:12px;">
+                    <label class="form-label" for="book-modal-field-title">Titre du livre *</label>
+                    <input type="text" id="book-modal-field-title" class="form-input" required placeholder="Ex: Atomic Habits, Deep Work...">
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <label class="form-label" for="book-modal-field-author">Auteur</label>
+                    <input type="text" id="book-modal-field-author" class="form-input" placeholder="Ex: James Clear, Cal Newport...">
+                </div>
+
+                <div style="display:flex; gap:12px; margin-bottom:12px;">
+                    <div style="flex:1;">
+                        <label class="form-label" for="book-modal-field-total-pages">Pages totales *</label>
+                        <input type="number" id="book-modal-field-total-pages" class="form-input" required min="1" placeholder="300">
+                    </div>
+                    <div style="flex:1;">
+                        <label class="form-label" for="book-modal-field-pages-read">Pages lues</label>
+                        <input type="number" id="book-modal-field-pages-read" class="form-input" min="0" value="0">
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:12px; margin-bottom:12px;">
+                    <div style="flex:1;">
+                        <label class="form-label" for="book-modal-field-status">Statut</label>
+                        <select id="book-modal-field-status" class="form-select">
+                            <option value="to_read">À lire</option>
+                            <option value="reading">En cours</option>
+                            <option value="finished">Lu / Terminé</option>
+                        </select>
+                    </div>
+                    <div style="flex:1;">
+                        <label class="form-label" for="book-modal-field-due-date">Échéance cible</label>
+                        <input type="date" id="book-modal-field-due-date" class="form-input">
+                    </div>
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <label class="form-label" for="book-modal-field-file-url">Chemin ou URL du fichier PDF (Optionnel)</label>
+                    <input type="text" id="book-modal-field-file-url" class="form-input" placeholder="Ex: /books/MonLivre.pdf">
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <label class="form-label" for="book-modal-field-online-url">Lien en ligne (Optionnel)</label>
+                    <input type="url" id="book-modal-field-online-url" class="form-input" placeholder="https://...">
+                </div>
+
+                <div style="margin-bottom:16px;">
+                    <label class="form-label" for="book-modal-field-notes">Idées clés & Applications personnelles</label>
+                    <textarea id="book-modal-field-notes" class="form-input" rows="3" placeholder="Ce que ce livre m'apporte, principes à appliquer au quotidien..."></textarea>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <button type="button" id="book-modal-delete-btn" class="btn btn-outline" style="color:var(--danger, #ef4444); border-color:var(--danger, #ef4444);" hidden>Supprimer</button>
+                    <div style="display:flex; gap:10px; margin-left:auto;">
+                        <button type="button" id="book-modal-cancel-btn" class="btn btn-ghost">Annuler</button>
+                        <button type="submit" id="book-modal-save-btn" class="btn btn-primary">Enregistrer</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        `;
+
+        if (document.body) {
+            document.body.appendChild(modal);
+        }
+
+        const closeBtn = modal.querySelector('#book-modal-close-btn');
+        if (closeBtn) closeBtn.addEventListener('click', () => this.closeBookModal());
+        const cancelBtn = modal.querySelector('#book-modal-cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', () => this.closeBookModal());
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) this.closeBookModal();
+        });
+
+        const form = modal.querySelector('#life-book-form');
+        if (form) {
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.handleBookSave();
+            });
+        }
+
+        const delBtn = modal.querySelector('#book-modal-delete-btn');
+        if (delBtn) {
+            delBtn.addEventListener('click', async () => {
+                const id = document.getElementById('book-modal-id')?.value;
+                if (!id) return;
+                const title = document.getElementById('book-modal-field-title')?.value || 'ce livre';
+                if (confirm(`Supprimer définitivement "${title}" ?`)) {
+                    if (this.app.deleteBook) {
+                        await this.app.deleteBook(id);
+                    } else if (this.app.projectEngine) {
+                        await this.app.projectEngine.deleteBook(id);
+                    }
+                    this.closeBookModal();
+                    if (this.app.state && this.app.projectEngine) {
+                        this.app.state.books = await this.app.projectEngine.getBooks();
+                    }
+                    await this.render(this.app.state);
+                }
+            });
+        }
+
+        return modal;
+    }
+
+    openBookModal(book = null) {
+        const modal = this.ensureBookModal();
+        if (!modal) return;
+
+        const isEdit = !!(book && book.id);
+        const titleHeader = document.getElementById('book-modal-title');
+        if (titleHeader) titleHeader.textContent = isEdit ? "Modifier le livre" : "Ajouter un livre";
+
+        const idInput = document.getElementById('book-modal-id');
+        if (idInput) idInput.value = isEdit ? book.id : '';
+
+        const titleInput = document.getElementById('book-modal-field-title');
+        if (titleInput) titleInput.value = isEdit ? (book.title || '') : '';
+
+        const authorInput = document.getElementById('book-modal-field-author');
+        if (authorInput) authorInput.value = isEdit ? (book.author || '') : '';
+
+        const totalPagesInput = document.getElementById('book-modal-field-total-pages');
+        if (totalPagesInput) totalPagesInput.value = isEdit ? (book.totalPages || 300) : 300;
+
+        const pagesReadInput = document.getElementById('book-modal-field-pages-read');
+        if (pagesReadInput) pagesReadInput.value = isEdit ? (book.pagesRead || 0) : 0;
+
+        const statusSelect = document.getElementById('book-modal-field-status');
+        if (statusSelect) statusSelect.value = isEdit ? (book.status || 'to_read') : 'to_read';
+
+        const dueDateInput = document.getElementById('book-modal-field-due-date');
+        if (dueDateInput) dueDateInput.value = isEdit ? (book.targetDate || '') : '';
+
+        const fileUrlInput = document.getElementById('book-modal-field-file-url');
+        if (fileUrlInput) fileUrlInput.value = isEdit ? (book.fileUrl || '') : '';
+
+        const onlineUrlInput = document.getElementById('book-modal-field-online-url');
+        if (onlineUrlInput) onlineUrlInput.value = isEdit ? (book.onlineUrl || '') : '';
+
+        const notesInput = document.getElementById('book-modal-field-notes');
+        if (notesInput) {
+            const currentNotes = isEdit ? (book.notes || (book.practicalApplications && book.practicalApplications.length > 0 ? book.practicalApplications.join('\n') : '')) : '';
+            notesInput.value = currentNotes;
+        }
+
+        const delBtn = document.getElementById('book-modal-delete-btn');
+        if (delBtn) {
+            delBtn.hidden = !isEdit;
+            delBtn.style.display = isEdit ? 'inline-block' : 'none';
+        }
+
+        modal.hidden = false;
+        modal.style.display = 'flex';
+        Motion.modalOpen(modal);
+    }
+
+    closeBookModal() {
+        const modal = document.getElementById('life-book-editor-modal');
+        if (modal) {
+            modal.hidden = true;
+            modal.style.display = 'none';
+        }
+    }
+
+    async handleBookSave() {
+        const id = document.getElementById('book-modal-id')?.value;
+        const title = document.getElementById('book-modal-field-title')?.value.trim();
+        const author = document.getElementById('book-modal-field-author')?.value.trim();
+        const totalPages = parseInt(document.getElementById('book-modal-field-total-pages')?.value, 10) || 0;
+        const pagesRead = parseInt(document.getElementById('book-modal-field-pages-read')?.value, 10) || 0;
+        let status = document.getElementById('book-modal-field-status')?.value || 'to_read';
+        const targetDate = document.getElementById('book-modal-field-due-date')?.value || null;
+        const fileUrl = document.getElementById('book-modal-field-file-url')?.value.trim() || null;
+        const onlineUrl = document.getElementById('book-modal-field-online-url')?.value.trim() || null;
+        const notes = document.getElementById('book-modal-field-notes')?.value.trim() || '';
+
+        if (!title) {
+            alert("Le titre du livre est obligatoire.");
+            return;
+        }
+        if (totalPages <= 0) {
+            alert("Le nombre total de pages doit être supérieur à 0.");
+            return;
+        }
+
+        if (pagesRead >= totalPages && totalPages > 0) {
+            status = 'finished';
+        } else if (pagesRead > 0 && status === 'to_read') {
+            status = 'reading';
+        }
+
+        const bookPayload = {
+            id: id || undefined,
+            title,
+            author,
+            totalPages,
+            pagesRead,
+            status,
+            targetDate,
+            fileUrl,
+            onlineUrl,
+            notes,
+            practicalApplications: notes ? [notes] : []
+        };
+
+        if (this.app.saveBook) {
+            await this.app.saveBook(bookPayload);
+        } else if (this.app.projectEngine) {
+            await this.app.projectEngine.saveBook(bookPayload);
+        }
+
+        this.closeBookModal();
+        if (this.app.state && this.app.projectEngine) {
+            this.app.state.books = await this.app.projectEngine.getBooks();
+        }
+        await this.render(this.app.state);
     }
 }

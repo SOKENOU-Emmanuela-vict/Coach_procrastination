@@ -52,8 +52,10 @@ export const TIMETABLE_RESPONSE_SCHEMA = {
     required: ['entries']
 };
 
-const MONTHS = { jan: 1, janv: 1, janvier: 1, fev: 2, fevr: 2, fevrier: 2, mar: 3, mars: 3, avr: 4, avril: 4, mai: 5, juin: 6,
-    juil: 7, juillet: 7, aou: 8, aout: 8, sep: 9, sept: 9, septembre: 9, oct: 10, octobre: 10, nov: 11, novembre: 11, dec: 12, decembre: 12 };
+const MONTHS = {
+    jan: 1, janv: 1, janvier: 1, fev: 2, fevr: 2, fevrier: 2, mar: 3, mars: 3, avr: 4, avril: 4, mai: 5, juin: 6,
+    juil: 7, juillet: 7, aou: 8, aout: 8, sep: 9, sept: 9, septembre: 9, oct: 10, octobre: 10, nov: 11, novembre: 11, dec: 12, decembre: 12
+};
 const WEEKDAYS = {
     dimanche: 0, sunday: 0,
     lundi: 1, monday: 1,
@@ -63,7 +65,7 @@ const WEEKDAYS = {
     vendredi: 5, friday: 5,
     samedi: 6, saturday: 6
 };
-const HOURS_RE = /\(?\s*(\d{1,3})\s*h\s*\/\s*(\d{1,3})\s*h\s*\)?/i;
+const HOURS_RE = /\(?\s*(\d{1,3})\s*h?\s*(?:\/|sur)\s*(\d{1,3})\s*h?\s*\)?/i;
 const TEACHER_RE = /\b(?:M\.|Mr\.?|Mme\.?|Mlle\.?|Monsieur|Madame|Dr\.?|Pr\.?)\s+[A-Za-zÀ-ÖØ-öø-ÿ'’.\- ]{2,}$/;
 const TIME_RANGE_RE = /(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:-|–|—|à|a|to)\s*(\d{1,2})\s*[h:]\s*(\d{2})?/i;
 
@@ -144,7 +146,7 @@ export class TimetableImportEngine {
             "  (intitulé complet, heures, enseignant). Ne crée jamais d'entrée séparée pour une suite de cellule.",
             "- hoursDone = XX et hoursTotal = YY en nombres entiers ; null si illisible. N'invente rien.",
             "- startTime / endTime au format HH:MM (24 h). date au format AAAA-MM-JJ, l'année étant celle du document"
-                + (referenceDate ? ` (date de référence : ${referenceDate})` : '') + '.',
+            + (referenceDate ? ` (date de référence : ${referenceDate})` : '') + '.',
             "- title = intitulé du cours seul, sans les heures ni l'enseignant ni la filière.",
             "- documentDate = date du document (ex. « 16/11/2026 »).",
             "Réponds UNIQUEMENT avec le JSON demandé."
@@ -442,7 +444,7 @@ export class TimetableImportEngine {
     }
 
     /** (Re)calcule les lignes de l'aperçu pour un groupe/filière, sans nouvel appel à Gemini. */
-    selectGroup(preview, group, subjects = [], filiere = null) {
+    selectGroup(preview, group, subjects = [], filiere = null, targetWeekStart = null) {
         const targetGroup = group || DEFAULT_GROUP;
         const anyGroup = preview.allEntries.some(e => e.group);
         let own = preview.allEntries.filter(e => !anyGroup || TimetableImportEngine.matchesGroup(e.group, targetGroup));
@@ -461,7 +463,7 @@ export class TimetableImportEngine {
         }
 
         const matcher = new SubjectMatcher(subjects, { semesterId: preview.semesterId });
-        const warnings = preview.baseWarnings.slice();
+        const warnings = (preview.baseWarnings || []).slice();
         const dates = own.filter(e => e.date && e.status !== 'invalid').map(e => e.date).sort();
         let weekStart = null, weekEnd = null;
         if (dates.length > 0) {
@@ -471,6 +473,51 @@ export class TimetableImportEngine {
             weekEnd = addDaysStr(weekStart, 6);
             if (dates[dates.length - 1] > weekEnd) warnings.push("L'emploi du temps couvre plus d'une semaine : seules les séances de la première semaine sont proposées.");
         }
+
+        const originalDocWeekStart = preview.originalDocWeekStart || weekStart;
+
+        // Calcul de la semaine active selon la date de référence
+        const refStr = preview.referenceDate || toLocalDateStr(new Date());
+        const refDate = parseLocalDate(refStr);
+        const isSunday = refDate.getDay() === 0;
+        const activeMonday = isSunday
+            ? addDaysStr(TimetableImportEngine.mondayOf(refDate), 7)
+            : TimetableImportEngine.mondayOf(refDate);
+
+        // Semaine cible déterminée : explicitement demandée, ou si les dates sont dans le passé
+        const explicitTarget = targetWeekStart || preview.targetWeekStart || null;
+        let effectiveWeekStart = explicitTarget;
+        if (!effectiveWeekStart) {
+            if (weekStart && weekStart < activeMonday) {
+                effectiveWeekStart = activeMonday;
+            } else {
+                effectiveWeekStart = weekStart || activeMonday;
+            }
+        }
+        const effectiveWeekEnd = effectiveWeekStart ? addDaysStr(effectiveWeekStart, 6) : null;
+
+        // Recalage automatique sur la semaine active si les dates d'origine étaient dans une semaine passée ou décalée
+        if (effectiveWeekStart && weekStart && effectiveWeekStart !== weekStart) {
+            const baseMonday = parseLocalDate(weekStart);
+            own = own.map(e => {
+                const copy = { ...e };
+                if (copy.date) {
+                    const origD = parseLocalDate(copy.date);
+                    const dayOffset = ((origD.getDay() + 6) % 7);
+                    copy.date = addDaysStr(effectiveWeekStart, dayOffset);
+                } else if (copy.parsedDay && copy.parsedDay.weekday !== null) {
+                    const dayOffset = (copy.parsedDay.weekday + 6) % 7;
+                    copy.date = addDaysStr(effectiveWeekStart, dayOffset);
+                }
+                return copy;
+            });
+            weekStart = effectiveWeekStart;
+            weekEnd = effectiveWeekEnd;
+        } else if (effectiveWeekStart && !weekStart) {
+            weekStart = effectiveWeekStart;
+            weekEnd = effectiveWeekEnd;
+        }
+
         if (own.length === 0) warnings.push(`Aucune séance trouvée pour le ${TimetableImportEngine.groupLabel(effectiveGroup)}.`);
 
         const rows = own.map(e => {
@@ -505,16 +552,81 @@ export class TimetableImportEngine {
         const coursesCount = rows.length;
         const groupDetected = !!(preview.groupsFound && preview.groupsFound.length > 0);
 
+        const currentMon = TimetableImportEngine.mondayOf(refDate);
+        const nextMon = addDaysStr(currentMon, 7);
+        const availableWeeks = [
+            { weekStart: currentMon, label: `Semaine en cours (${currentMon})` },
+            { weekStart: nextMon, label: `Semaine prochaine (${nextMon})` }
+        ];
+        if (originalDocWeekStart && originalDocWeekStart !== currentMon && originalDocWeekStart !== nextMon) {
+            availableWeeks.push({ weekStart: originalDocWeekStart, label: `Date du document (${originalDocWeekStart})` });
+        }
+
         return {
             ...preview,
             group: TimetableImportEngine.groupLabel(effectiveGroup),
             weekStart, weekEnd,
+            originalDocWeekStart,
+            targetWeekStart: effectiveWeekStart,
+            availableWeeks,
             rows,
             coursesCount,
             groupDetected,
             warnings,
             replacesExistingImport: !!(weekStart && (preview.existingWeeks || []).includes(weekStart))
         };
+    }
+
+    /**
+     * Crée un aperçu pour reconduire l'emploi du temps d'une semaine précédente sur la semaine cible.
+     */
+    createPreviewFromPastImport(pastImport, { targetWeekStart = null, subjects = [], filiere = null, referenceDate = null } = {}) {
+        if (!pastImport || !Array.isArray(pastImport.entries) || pastImport.entries.length === 0) {
+            throw new Error("Aucun emploi du temps précédent disponible à reconduire.");
+        }
+        const refStr = referenceDate || toLocalDateStr(new Date());
+        const refDate = parseLocalDate(refStr);
+        const isSunday = refDate.getDay() === 0;
+        const activeMonday = isSunday ? addDaysStr(TimetableImportEngine.mondayOf(refDate), 7) : TimetableImportEngine.mondayOf(refDate);
+        const targetWeek = targetWeekStart || activeMonday;
+
+        const entries = pastImport.entries.map((e, idx) => {
+            const origDate = parseLocalDate(e.date);
+            const dayOffset = ((origDate.getDay() + 6) % 7);
+            const newDate = addDaysStr(targetWeek, dayOffset);
+            return new ScheduleImportEntry({
+                id: `tt_renew_${idx}`,
+                dayOfWeek: ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][parseLocalDate(newDate).getDay()],
+                date: newDate,
+                startTime: e.startTime,
+                endTime: e.endTime,
+                title: e.title || '',
+                type: 'course',
+                source: TIMETABLE_SOURCE,
+                lockStatus: 'locked',
+                status: 'proposed',
+                group: pastImport.group || null,
+                hoursDone: e.hoursDone,
+                hoursTotal: e.hoursTotal,
+                teacher: e.teacher || null,
+                room: e.room || null,
+                subjectId: e.subjectId || null,
+                componentCode: e.componentCode || null,
+                flags: []
+            });
+        });
+
+        const preview = {
+            fileName: pastImport.fileName ? `Reconduction : ${pastImport.fileName}` : 'Reconduction de la semaine précédente',
+            documentDate: null,
+            referenceDate: refStr,
+            targetWeekStart: targetWeek,
+            allEntries: entries,
+            groupsFound: pastImport.group ? [pastImport.group] : [],
+            baseWarnings: [`Reconduction de l'emploi du temps sur la semaine du ${targetWeek}.`],
+            existingWeeks: []
+        };
+        return this.selectGroup(preview, pastImport.group || DEFAULT_GROUP, subjects, filiere, targetWeek);
     }
 
     /**
@@ -742,6 +854,18 @@ export class TimetableImportEngine {
                         rawText: cellText
                     });
                 } else {
+                    const prefixText = cellText.slice(0, matches[0].index).trim();
+                    if (prefixText && prefixText.length > 3) {
+                        entries.push({
+                            dayLabel,
+                            startTime: defaultStart,
+                            endTime: defaultEnd,
+                            title: prefixText,
+                            group: defaultGroup,
+                            rawText: prefixText
+                        });
+                    }
+
                     for (let i = 0; i < matches.length; i++) {
                         const match = matches[i];
                         const filiere = match[1];
@@ -774,7 +898,7 @@ export class TimetableImportEngine {
                             cleanTitle = cleanTitle.replace(roomMatch[0], '').replace(/\s+/g, ' ').trim();
                         }
 
-                        const hoursMatch = cleanTitle.match(/\(?\s*(\d{1,2})\s*(?:h|\/)\s*(\d{1,2})\s*h?\)?/i);
+                        const hoursMatch = cleanTitle.match(/\(?\s*(\d{1,2})\s*h?\s*(?:\/|sur)\s*(\d{1,2})\s*h?\)?/i);
                         let hoursDone = null;
                         let hoursTotal = null;
                         if (hoursMatch) {
@@ -1015,9 +1139,53 @@ export class TimetableImportEngine {
         return bestResult;
     }
 
+    parseHtmlTables(html, { defaultGroup = null } = {}) {
+        if (!html || typeof html !== 'string') return { entries: [], unreadLines: [] };
+        const tableRegex = /<table[^>]*>([\s\S]*?)<\/table>/gi;
+        let match;
+        const allEntries = [];
+        const allUnread = [];
+
+        while ((match = tableRegex.exec(html)) !== null) {
+            const tableHtml = match[1];
+            const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+            const rows = [];
+            let trMatch;
+            while ((trMatch = trRegex.exec(tableHtml)) !== null) {
+                const rowContent = trMatch[1];
+                const cellRegex = /<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi;
+                let cellMatch;
+                const cells = [];
+                while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
+                    let text = cellMatch[1]
+                        .replace(/<\/p>\s*<p>/gi, '\n')
+                        .replace(/<[^>]+>/g, ' ')
+                        .replace(/&amp;/g, '&')
+                        .replace(/&nbsp;/g, ' ')
+                        .replace(/&#39;/g, "'")
+                        .replace(/&quot;/g, '"')
+                        .replace(/[ \t]+/g, ' ')
+                        .trim();
+                    cells.push(text);
+                }
+                if (cells.length > 0) rows.push(cells);
+            }
+
+            if (rows.length >= 2) {
+                const parsed = this._parseTableRows(rows, { defaultGroup });
+                if (parsed && parsed.entries && parsed.entries.length > 0) {
+                    allEntries.push(...parsed.entries);
+                }
+                if (parsed && parsed.unreadLines) {
+                    allUnread.push(...parsed.unreadLines);
+                }
+            }
+        }
+        return { entries: allEntries, unreadLines: allUnread };
+    }
+
     async parseDocx(bufferOrArrayBuffer, { defaultGroup = null } = {}) {
         const mammoth = await this._loadMammoth();
-        const isNode = typeof process !== 'undefined' && process.versions && Boolean(process.versions.node);
         let arrayBuffer;
         if (bufferOrArrayBuffer instanceof ArrayBuffer) {
             arrayBuffer = bufferOrArrayBuffer;
@@ -1026,6 +1194,22 @@ export class TimetableImportEngine {
         } else {
             arrayBuffer = bufferOrArrayBuffer;
         }
+
+        let html = '';
+        try {
+            const htmlRes = await mammoth.convertToHtml({ arrayBuffer });
+            html = (htmlRes && htmlRes.value) || '';
+        } catch (_) {
+            html = '';
+        }
+
+        if (html && html.includes('<table')) {
+            const tableResult = this.parseHtmlTables(html, { defaultGroup });
+            if (tableResult && tableResult.entries && tableResult.entries.length > 0) {
+                return tableResult;
+            }
+        }
+
         const res = await mammoth.extractRawText({ arrayBuffer });
         const text = (res && res.value) || '';
         return this.parseTextSchedule(text, { defaultGroup });

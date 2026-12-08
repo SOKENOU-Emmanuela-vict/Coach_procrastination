@@ -16,7 +16,7 @@ export class PlanningView {
                 const stored = localStorage.getItem('planning_view_mode');
                 if (stored === 'month' || stored === 'week') savedMode = stored;
             }
-        } catch (_) {}
+        } catch (_) { }
         this.viewMode = savedMode;
 
         const now = new Date();
@@ -129,11 +129,16 @@ export class PlanningView {
             const height = Math.max((durationMinutes / 60) * 51 - 2, minHeight);
 
             const isSch = isSchool(e);
-            const blockClass = isSch ? 'event-school' : (e.type === 'Force-N' ? 'event-force' : 'event-default');
+            const isBreak = String(e.type || '').toLowerCase() === 'break' || String(e.type || '').toLowerCase() === 'pause';
+            const blockClass = isSch ? 'event-school' : (isBreak ? 'event-break' : (e.type === 'Force-N' ? 'event-force' : 'event-default'));
             const sizeClass = isMicro ? 'event-micro' : (isShort ? 'event-short' : '');
 
             let displayTitle = String(e.title || e.type || '').trim();
-            if (/^lecture\s*:\s*d[ée]veloppement/i.test(displayTitle)) {
+            if (/^pause\s*\(/i.test(displayTitle)) {
+                displayTitle = displayTitle.replace(/\s*—.*$/, '');
+            } else if (/^r[ée]vision\s+.+?\s+—\s+bloc\s+\d+\s*:\s*/i.test(displayTitle)) {
+                displayTitle = displayTitle.replace(/^r[ée]vision\s+(.+?)\s+—\s+(bloc\s+\d+\s*:\s*)/i, 'Rév. $1 · ');
+            } else if (/^lecture\s*:\s*d[ée]veloppement/i.test(displayTitle)) {
                 displayTitle = 'Lecture';
             } else if (/^bilan\s*&?\s*pas/i.test(displayTitle)) {
                 displayTitle = 'Bilan & Pas';
@@ -268,7 +273,7 @@ export class PlanningView {
         if (this.viewMode === 'month') {
             // Rendu Vue Mois
             const assessmentDate = (a) => a.targetDate || a.date || '';
-            const futureAssessments = assessments.filter(a => assessmentDate(a) >= todayStr).sort((a,b) => assessmentDate(a).localeCompare(assessmentDate(b))).slice(0, 4);
+            const futureAssessments = assessments.filter(a => assessmentDate(a) >= todayStr).sort((a, b) => assessmentDate(a).localeCompare(assessmentDate(b))).slice(0, 4);
 
             let lifeTasks = [];
             projects.forEach(p => {
@@ -282,8 +287,8 @@ export class PlanningView {
             });
             const topLifeTasks = lifeTasks.slice(0, 4);
 
-            const futureLangEvents = rawEvents.filter(e => e.date >= todayStr && isLang(e)).sort((a,b) => {
-                if(a.date === b.date) return (a.startTime || '').localeCompare(b.startTime || '');
+            const futureLangEvents = rawEvents.filter(e => e.date >= todayStr && isLang(e)).sort((a, b) => {
+                if (a.date === b.date) return (a.startTime || '').localeCompare(b.startTime || '');
                 return a.date.localeCompare(b.date);
             }).slice(0, 4);
 
@@ -312,30 +317,30 @@ export class PlanningView {
             <!-- GRILLE DU MOIS -->
             <div class="planning-card planning-month-card">
                 <div class="planning-month-weekdays">
-                    ${['DIM','LUN','MAR','MER','JEU','VEN','SAM'].map(d => `<div>${d}</div>`).join('')}
+                    ${['DIM', 'LUN', 'MAR', 'MER', 'JEU', 'VEN', 'SAM'].map(d => `<div>${d}</div>`).join('')}
                 </div>
                 <div class="planning-month-grid">
                     ${[...Array(firstDayIndex)].map(() => `<div class="planning-empty-day-cell"></div>`).join('')}
                     ${[...Array(daysInMonth)].map((_, i) => {
-                        const day = i + 1;
-                        const dateIter = new Date(this.currentYear, this.currentMonth, day);
-                        const dateStr = dateIter.toLocaleDateString('fr-CA');
-                        const isCurrentDay = (dateStr === todayStr);
+                const day = i + 1;
+                const dateIter = new Date(this.currentYear, this.currentMonth, day);
+                const dateStr = dateIter.toLocaleDateString('fr-CA');
+                const isCurrentDay = (dateStr === todayStr);
 
-                        const dayEvents = rawEvents.filter(e => e.date === dateStr).filter(e => {
-                            if (isLang(e) && !this.filters.lang) return false;
-                            if (isLife(e) && !this.filters.life) return false;
-                            if (isSchool(e) && !this.filters.school) return false;
-                            return true;
-                        }).sort((a,b) => (a.startTime || '').localeCompare(b.startTime || ''));
+                const dayEvents = rawEvents.filter(e => e.date === dateStr).filter(e => {
+                    if (isLang(e) && !this.filters.lang) return false;
+                    if (isLife(e) && !this.filters.life) return false;
+                    if (isSchool(e) && !this.filters.school) return false;
+                    return true;
+                }).sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
 
-                        let pillsHtml = '';
-                        dayEvents.slice(0, 4).forEach(e => {
-                            let pillModifier = 'pill-school';
-                            if (isLang(e)) pillModifier = 'pill-lang';
-                            else if (isLife(e)) pillModifier = 'pill-life';
+                let pillsHtml = '';
+                dayEvents.slice(0, 4).forEach(e => {
+                    let pillModifier = 'pill-school';
+                    if (isLang(e)) pillModifier = 'pill-lang';
+                    else if (isLife(e)) pillModifier = 'pill-life';
 
-                            pillsHtml += `
+                    pillsHtml += `
                             <div class="calendar-event-pill ${pillModifier}" data-id="${escapeHtml(e.id)}" title="${escapeHtml(e.title || '')} (${escapeHtml(e.startTime || '')}-${escapeHtml(e.endTime || '')})">
                                 <span class="calendar-event-pill-title">${escapeHtml(e.startTime || '')} ${escapeHtml(e.title || e.type || '')}</span>
                                 <span class="calendar-event-pill-btns">
@@ -343,17 +348,17 @@ export class PlanningView {
                                     <button type="button" class="btn-delete-event calendar-event-pill-btn" data-id="${escapeHtml(e.id)}" title="Supprimer"><i class="bi bi-trash"></i></button>
                                 </span>
                             </div>`;
-                        });
-                        if (dayEvents.length > 4) {
-                            pillsHtml += `<div class="planning-more-pills">+${dayEvents.length - 4} autres</div>`;
-                        }
+                });
+                if (dayEvents.length > 4) {
+                    pillsHtml += `<div class="planning-more-pills">+${dayEvents.length - 4} autres</div>`;
+                }
 
-                        return `
+                return `
                         <div class="planning-day-cell" data-date="${dateStr}" title="Cliquer pour ajouter un événement">
                             <div class="planning-day-cell-num ${isCurrentDay ? 'today' : ''}">${day}</div>
                             ${pillsHtml}
                         </div>`;
-                    }).join('')}
+            }).join('')}
                 </div>
             </div>
 
@@ -367,9 +372,9 @@ export class PlanningView {
                     </div>
                     <div class="planning-summary-list">
                         ${futureAssessments.length > 0 ? futureAssessments.map(a => {
-                            const dParts = assessmentDate(a).split('-');
-                            const day = dParts[2] || '';
-                            return `
+                const dParts = assessmentDate(a).split('-');
+                const day = dParts[2] || '';
+                return `
                             <div class="planning-summary-row">
                                 <div class="planning-summary-badge school">${day}</div>
                                 <div class="planning-summary-info">
@@ -377,7 +382,7 @@ export class PlanningView {
                                     <span class="planning-summary-item-sub">Coef ${escapeHtml(a.coefficient || a.weight || 1)}</span>
                                 </div>
                             </div>`;
-                        }).join('') : '<div class="planning-side-empty">Aucune évaluation à venir.</div>'}
+            }).join('') : '<div class="planning-side-empty">Aucune évaluation à venir.</div>'}
                     </div>
                 </div>
 
@@ -408,9 +413,9 @@ export class PlanningView {
                     </div>
                     <div class="planning-summary-list">
                         ${futureLangEvents.length > 0 ? futureLangEvents.map(e => {
-                            const dParts = (e.date || '').split('-');
-                            const day = dParts[2] || '';
-                            return `
+                const dParts = (e.date || '').split('-');
+                const day = dParts[2] || '';
+                return `
                             <div class="planning-summary-row">
                                 <div class="planning-summary-badge lang">${day}</div>
                                 <div class="planning-summary-info">
@@ -422,7 +427,7 @@ export class PlanningView {
                                     <button type="button" class="btn-delete-event planning-btn-icon-inline danger" data-id="${escapeHtml(e.id)}" title="Supprimer"><i class="bi bi-trash"></i></button>
                                 </div>
                             </div>`;
-                        }).join('') : '<div class="planning-side-empty">Aucune session prévue.</div>'}
+            }).join('') : '<div class="planning-side-empty">Aucune session prévue.</div>'}
                     </div>
                 </div>
             </div>
@@ -443,25 +448,25 @@ export class PlanningView {
                     <div class="planning-timeline-header">
                         <div class="planning-timeline-corner"></div>
                         ${weekDays.map((d) => {
-                            const isToday = d.toDateString() === now.toDateString();
-                            const parts = formatter.formatToParts(d);
-                            const weekdayName = parts.find(p => p.type === 'weekday').value;
-                            const dayNum = parts.find(p => p.type === 'day').value;
+                const isToday = d.toDateString() === now.toDateString();
+                const parts = formatter.formatToParts(d);
+                const weekdayName = parts.find(p => p.type === 'weekday').value;
+                const dayNum = parts.find(p => p.type === 'day').value;
 
-                            return `
+                return `
                             <div class="planning-day-col ${isToday ? 'is-today' : ''}">
                                 <div class="planning-day-name">${weekdayName}</div>
                                 <strong class="planning-day-num">${dayNum}</strong>
                             </div>
                             `;
-                        }).join('')}
+            }).join('')}
                     </div>
 
                     <!-- TIME BLOCKS GRID -->
                     <div class="planning-timeline-grid">
                         ${eventsHtml}
                         ${[7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map(hour => {
-                            return `
+                return `
                             <div class="planning-hour-row">
                                 <div class="planning-hour-cell">
                                     ${hour.toString().padStart(2, '0')}:00
@@ -475,7 +480,7 @@ export class PlanningView {
                                 <div class="planning-slot-cell"></div>
                             </div>
                             `;
-                        }).join('')}
+            }).join('')}
                     </div>
                 </div>
 
@@ -647,7 +652,7 @@ export class PlanningView {
                         if (typeof localStorage !== 'undefined') {
                             localStorage.setItem('planning_view_mode', mode);
                         }
-                    } catch (_) {}
+                    } catch (_) { }
                     this.render(state);
                 }
             });
@@ -909,13 +914,15 @@ export class PlanningView {
         });
     }
 
-    renderTimetableTabs(modal, content, input, ui, activeTab = 'file') {
+    async renderTimetableTabs(modal, content, input, ui, activeTab = 'file') {
         ui.open();
+        const latestImport = this.app?.getLatestTimetableImport ? await this.app.getLatestTimetableImport() : null;
         content.innerHTML = `
             <div class="tabs" role="tablist">
                 <button type="button" class="tab-item ${activeTab === 'file' ? 'active' : ''}" data-tab="file"><i class="bi bi-file-earmark-arrow-up"></i> Fichier</button>
                 <button type="button" class="tab-item ${activeTab === 'text' ? 'active' : ''}" data-tab="text"><i class="bi bi-clipboard"></i> Coller un texte</button>
                 <button type="button" class="tab-item ${activeTab === 'grid' ? 'active' : ''}" data-tab="grid"><i class="bi bi-grid-3x3"></i> Saisie en grille</button>
+                ${latestImport ? `<button type="button" class="tab-item ${activeTab === 'renew' ? 'active' : ''}" data-tab="renew"><i class="bi bi-arrow-repeat"></i> Reconduire</button>` : ''}
             </div>
             <div id="tt-tab-container"></div>
         `;
@@ -934,7 +941,44 @@ export class PlanningView {
             this.renderTextTab(tabContainer, modal, content, input, ui);
         } else if (activeTab === 'grid') {
             this.renderGridTab(tabContainer, modal, content, input, ui);
+        } else if (activeTab === 'renew' && latestImport) {
+            this.renderRenewTab(tabContainer, modal, content, input, ui, latestImport);
         }
+    }
+
+    renderRenewTab(container, modal, content, input, ui, latestImport) {
+        const fmt = (d) => { if (!d) return '?'; const x = parseLocalDate(d); return x.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+        const entryCount = latestImport.entries ? latestImport.entries.length : 0;
+        container.innerHTML = `
+            <div class="alert alert-info">
+                <i class="bi bi-arrow-repeat"></i>
+                <div>
+                    <strong>Reconduire l'emploi du temps précédent</strong><br>
+                    Dernière semaine importée : du <strong>${escapeHtml(fmt(latestImport.weekStart))}</strong> au <strong>${escapeHtml(fmt(latestImport.weekEnd))}</strong> (${entryCount} cours, groupe ${escapeHtml(latestImport.group || 'G2')}).
+                </div>
+            </div>
+            <p class="modal-hint mt-2">
+                Clique ci-dessous pour appliquer automatiquement cet emploi du temps à la semaine en cours, sans avoir besoin de renvoyer le fichier.
+            </p>
+            <div id="tt-renew-feedback" class="mt-2"></div>
+            <div class="modal-actions mt-3">
+                <button type="button" class="btn btn-ghost tt-cancel">Annuler</button>
+                <button type="button" class="btn btn-primary tt-apply-renew"><i class="bi bi-check2-circle"></i> Voir l'aperçu pour cette semaine</button>
+            </div>
+        `;
+
+        container.querySelector('.tt-cancel').addEventListener('click', ui.close);
+        const btnApply = container.querySelector('.tt-apply-renew');
+        const feedback = container.querySelector('#tt-renew-feedback');
+        btnApply.addEventListener('click', async () => {
+            try {
+                feedback.innerHTML = `<div class="alert alert-info"><i class="bi bi-hourglass-split spin"></i> Préparation de l'emploi du temps pour cette semaine…</div>`;
+                const preview = await this.app.createRenewTimetablePreview();
+                this.renderTimetablePreview(preview, content, ui);
+            } catch (err) {
+                feedback.innerHTML = `<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> ${escapeHtml(err.message)}</div>`;
+            }
+        });
     }
 
     renderFileTab(container, modal, content, input, ui) {
@@ -1281,10 +1325,19 @@ export class PlanningView {
                 </div>
             </div>` : '';
 
+        const weekOptions = (preview.availableWeeks && preview.availableWeeks.length > 0
+            ? preview.availableWeeks
+            : [{ weekStart: preview.weekStart, label: `Semaine du ${fmt(preview.weekStart)} au ${fmt(preview.weekEnd)}` }]
+        );
+
         content.innerHTML = `
-            <div class="tt-preview-meta">
-                <div>${preview.weekStart ? `Semaine du <strong>${escapeHtml(fmt(preview.weekStart))}</strong> au <strong>${escapeHtml(fmt(preview.weekEnd))}</strong>` : 'Semaine non reconnue'}</div>
-                <label class="tt-group-label">Filière / Groupe :
+            <div class="tt-preview-meta" style="display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+                <label class="tt-week-label"><strong>Semaine cible :</strong>
+                    <select class="tt-target-week form-input form-select-sm" style="display: inline-block; width: auto; font-weight: bold;">
+                        ${weekOptions.map(w => `<option value="${escapeHtml(w.weekStart)}" ${w.weekStart === preview.weekStart ? 'selected' : ''}>${escapeHtml(w.label)}</option>`).join('')}
+                    </select>
+                </label>
+                <label class="tt-group-label ms-auto">Filière / Groupe :
                     <select class="tt-group form-input form-select-sm">
                         ${groups.map(g => `<option value="${escapeHtml(g)}" ${g === preview.group ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
                     </select>
@@ -1306,6 +1359,12 @@ export class PlanningView {
                 <button type="button" class="btn btn-ghost tt-cancel">Annuler</button>
                 <button type="button" class="btn btn-primary tt-validate" ${preview.rows.length === 0 ? 'disabled' : ''}>Valider</button>
             </div>`;
+
+        const weekSelect = content.querySelector('.tt-target-week');
+        if (weekSelect) weekSelect.addEventListener('change', async () => {
+            const updated = await this.app.changeTimetableTargetWeek(preview, weekSelect.value);
+            this.renderTimetablePreview(updated, content, ui);
+        });
 
         const groupSelect = content.querySelector('.tt-group');
         if (groupSelect) groupSelect.addEventListener('change', async () => {

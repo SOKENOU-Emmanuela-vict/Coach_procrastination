@@ -13,6 +13,8 @@ export class Book {
         this.notes = config.notes || '';
         this.keyIdeas = Array.isArray(config.keyIdeas) ? config.keyIdeas : (config.keyIdeas ? [config.keyIdeas] : []);
         this.practicalApplications = Array.isArray(config.practicalApplications) ? config.practicalApplications : (config.practicalApplications ? [config.practicalApplications] : []);
+        this.fileUrl = config.fileUrl || null;
+        this.onlineUrl = config.onlineUrl || null;
         
         if (!config.status) this.updateProgress({});
     }
@@ -36,5 +38,25 @@ export class Book {
         } else if (this.pagesRead > 0 || this.chaptersRead > 0) {
             this.status = 'reading';
         }
+    }
+
+    toJSON() {
+        return {
+            id: this.id,
+            title: this.title,
+            domain: this.domain,
+            author: this.author,
+            totalPages: this.totalPages,
+            pagesRead: this.pagesRead,
+            totalChapters: this.totalChapters,
+            chaptersRead: this.chaptersRead,
+            status: this.status,
+            targetDate: this.targetDate,
+            notes: this.notes,
+            keyIdeas: this.keyIdeas,
+            practicalApplications: this.practicalApplications,
+            fileUrl: this.fileUrl,
+            onlineUrl: this.onlineUrl
+        };
     }
 }

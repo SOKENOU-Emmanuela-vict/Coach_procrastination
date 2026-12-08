@@ -19,12 +19,12 @@ export class FocusView {
                 this.openedResourceWindow.close();
                 console.log("Onglet de ressource fermé automatiquement par la fin du chrono.");
             }
-        } catch(e) {
+        } catch (e) {
             console.warn("Fermeture onglet externe : " + e.message);
         }
 
         // 2. Ramener le focus sur l'application
-        try { window.focus(); } catch(e) {}
+        try { window.focus(); } catch (e) { }
 
         // 3. Alerte sonore (Carillon de fin de session via AudioContext)
         try {
@@ -44,7 +44,7 @@ export class FocusView {
             playBeep(880, 0, 0.3);      // A5
             playBeep(880, 0.4, 0.3);    // A5
             playBeep(1320, 0.8, 0.6);   // E6
-        } catch(e) {
+        } catch (e) {
             console.warn("Audio non supporté : " + e.message);
         }
 
@@ -59,10 +59,10 @@ export class FocusView {
                     window.focus();
                     n.close();
                 };
-            } catch(e) {}
+            } catch (e) { }
         }
     }
-    
+
     async render(session) {
         if (typeof document !== 'undefined' && document.body) {
             document.body.className = 'theme-light';
@@ -81,8 +81,8 @@ export class FocusView {
 
         if (!session) {
             const hasAnyPlanned = this.app?.state?.dailyPlan?.sessions?.length > 0;
-            const message = hasAnyPlanned 
-                ? "Toutes les sessions prévues sont terminées ! 🎉" 
+            const message = hasAnyPlanned
+                ? "Toutes les sessions prévues sont terminées ! 🎉"
                 : "Aucune session de focus active ou programmée pour aujourd'hui.";
             this.container.innerHTML = `
 <div class="focus-viewport">
@@ -117,7 +117,7 @@ export class FocusView {
                     this.app.showBilan();
                 });
             }
-            
+
             const btnDesktop = document.getElementById('btn-focus-desktop');
             if (btnDesktop && typeof btnDesktop.addEventListener === 'function') {
                 btnDesktop.addEventListener('click', () => {
@@ -137,7 +137,7 @@ export class FocusView {
             }
 
             this.attachHistoryEvents(session, historyList);
-            
+
             if (typeof document !== 'undefined') {
                 Motion.fadeIn('.focus-card', { duration: 0.25 });
             }
@@ -250,7 +250,7 @@ export class FocusView {
     </div>
 </div>
         `;
-        
+
         const btnQuitDesktop = document.getElementById('btn-focus-quit-desktop');
         if (btnQuitDesktop && typeof btnQuitDesktop.addEventListener === 'function') {
             btnQuitDesktop.addEventListener('click', () => {
@@ -280,7 +280,7 @@ export class FocusView {
                     this.openedResourceWindow = window.open(safeUrl, '_blank', 'noopener,noreferrer');
                 }
                 if ('Notification' in window && Notification.permission !== 'granted') {
-                    try { Notification.requestPermission(); } catch(err) {}
+                    try { Notification.requestPermission(); } catch (err) { }
                 }
             });
         }
@@ -294,14 +294,14 @@ export class FocusView {
                     this.focusEndTime += addMin * 60 * 1000;
                     remainingSeconds = Math.max(0, Math.floor((this.focusEndTime - Date.now()) / 1000));
                     updateTimerDisplay();
-                    
+
                     const banner = document.getElementById('focus-warning-banner');
                     if (banner) banner.hidden = true;
-                    
+
                     if (remainingSeconds > 900) {
                         this.hasWarned15Min = false;
                     }
-                    
+
                     const originalText = btn.innerHTML;
                     btn.innerHTML = `<i class="bi bi-check2"></i> +${addMin}m ajoutées !`;
                     btn.classList.add('extended');
@@ -326,7 +326,7 @@ export class FocusView {
         }
 
         let remainingSeconds = Math.max(0, Math.floor((this.focusEndTime - Date.now()) / 1000));
-        
+
         const updateTimerDisplay = () => {
             if (!timerDisplay) return;
             const m = Math.floor(remainingSeconds / 60);
@@ -361,7 +361,7 @@ export class FocusView {
                             osc.stop(ctx.currentTime + duration);
                         };
                         playDing(660, 0.6); // E5 doux
-                    } catch(e) {}
+                    } catch (e) { }
 
                     if ('Notification' in window && Notification.permission === 'granted') {
                         try {
@@ -369,7 +369,7 @@ export class FocusView {
                                 body: "Il reste 15 minutes au chrono ! Tu peux prolonger ton temps (+10m, +15m, +30m) si tu as besoin d'avancer encore.",
                                 icon: "https://emma21vict.github.io/Coach_procrastination/favicon.ico"
                             });
-                        } catch(e) {}
+                        } catch (e) { }
                     }
                 }
             } else {
@@ -445,7 +445,7 @@ export class FocusView {
                 const proofType = proofTypeEl ? proofTypeEl.value : '';
                 const proofUrlEl = document.getElementById('f-proof-url');
                 const proofDescEl = document.getElementById('f-proof-desc');
-                
+
                 let proofObj = null;
                 if (proofType || this.currentProofImage || (proofUrlEl && proofUrlEl.value)) {
                     proofObj = {
@@ -457,9 +457,9 @@ export class FocusView {
                         source: session.title
                     };
                 }
-                
+
                 const actualDuration = this.focusStartTime ? Math.round((Date.now() - this.focusStartTime) / 60000) : session.expectedDuration;
-                
+
                 const statusEl = document.getElementById('f-status');
                 const diffEl = document.getElementById('f-actual-difficulty');
                 const refEl = document.getElementById('f-reflection');
@@ -475,20 +475,20 @@ export class FocusView {
                     quality: qualEl ? parseInt(qualEl.value, 10) : 3,
                     energy: nrgEl ? parseInt(nrgEl.value, 10) : 3
                 };
-                
+
                 this.currentSessionId = null;
                 this.focusStartTime = null;
                 this.focusEndTime = null;
 
                 // Logique intelligente de redirection
                 let nextView = 'desktop';
-                
+
                 const sessions = this.app.state.dailyPlan && this.app.state.dailyPlan.sessions ? this.app.state.dailyPlan.sessions : [];
                 const habits = this.app.state.dailyPlan && this.app.state.dailyPlan.habits ? this.app.state.dailyPlan.habits : [];
-                
+
                 const incompleteSessions = sessions.filter(s => !s.completed && s.id !== id);
                 const incompleteHabits = habits.filter(h => !h.completed && h.id !== id);
-                
+
                 if (incompleteSessions.length === 0 && incompleteHabits.length === 0) {
                     // Toutes les tâches de la journée sont terminées !
                     nextView = 'coach';
@@ -503,7 +503,7 @@ export class FocusView {
                             const now = new Date();
                             const currentMinutes = now.getHours() * 60 + now.getMinutes();
                             const sessionMinutes = sh * 60 + sm;
-                            
+
                             // Si on est déjà à l'heure de la tâche suivante (marge de 10 min)
                             if (currentMinutes >= sessionMinutes - 10) {
                                 nextView = 'planning';
@@ -541,11 +541,11 @@ export class FocusView {
             </div>
             <div class="focus-history-list">
                 ${historyList.slice().reverse().map(rec => {
-                    const hasProof = rec.proof && (rec.proof.type || rec.proof.image || rec.proof.url);
-                    const qualityVal = rec.quality || rec.metrics?.quality || 3;
-                    const qualityStars = '★'.repeat(qualityVal) + '☆'.repeat(5 - qualityVal);
-                    const diffBadge = rec.actualDifficulty || rec.difficulty || '🟢';
-                    return `
+            const hasProof = rec.proof && (rec.proof.type || rec.proof.image || rec.proof.url);
+            const qualityVal = rec.quality || rec.metrics?.quality || 3;
+            const qualityStars = '★'.repeat(qualityVal) + '☆'.repeat(5 - qualityVal);
+            const diffBadge = rec.actualDifficulty || rec.difficulty || '🟢';
+            return `
                     <div class="focus-history-item" data-id="${escapeHtml(rec.id)}">
                         <div class="focus-history-item-top">
                             <div>
@@ -588,7 +588,7 @@ export class FocusView {
                         </div>
                     </div>
                     `;
-                }).join('')}
+        }).join('')}
             </div>
         </div>
         `;

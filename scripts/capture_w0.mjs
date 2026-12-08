@@ -55,7 +55,7 @@ async function capture() {
                     wsUrl = pageTarget.webSocketDebuggerUrl;
                     break;
                 }
-            } catch (_) {}
+            } catch (_) { }
         }
 
         if (!wsUrl) throw new Error("Could not connect to Chrome CDP");
@@ -125,7 +125,7 @@ async function capture() {
         ws.close();
     } finally {
         chromeProcess.kill('SIGKILL');
-        try { fs.rmSync(testProfile, { recursive: true, force: true }); } catch (_) {}
+        try { fs.rmSync(testProfile, { recursive: true, force: true }); } catch (_) { }
     }
 }
 
@@ -133,3 +133,4 @@ capture().catch(e => {
     console.error("Capture error:", e);
     process.exit(1);
 });
+

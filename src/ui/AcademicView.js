@@ -1,6 +1,8 @@
 import { escapeHtml } from '../utils/html.js';
+import { sanitizeUrl } from '../utils/security.js';
 import { DocumentsModal } from './DocumentsModal.js';
 import { Project } from '../models/Project.js';
+import { Motion } from './motion.js';
 
 export class AcademicView {
     constructor(containerId, app) {
@@ -9,6 +11,14 @@ export class AcademicView {
             : (containerId || (typeof document !== 'undefined' ? document.getElementById('view-container') : null));
         this.app = app;
         this.selectedBlock = 0;
+        try {
+            if (typeof localStorage !== 'undefined') {
+                const saved = localStorage.getItem('academic_selected_block');
+                if (saved !== null && saved !== undefined) {
+                    this.selectedBlock = parseInt(saved, 10) || 0;
+                }
+            }
+        } catch (_) {}
     }
     
     render(state) {
@@ -221,6 +231,18 @@ export class AcademicView {
                                 <i class="bi ${typeIcon}"></i> ${typeLabel} • <span class="academic-assessment-badge">${statusLabel}</span>
                             </span>
                             <h4 class="academic-subject-title">${escapeHtml(p.title || 'Sans titre')}</h4>
+                            ${(() => {
+                                const chosen = (p.ideationStudies || []).find(i => i.chosen);
+                                if (chosen) {
+                                    return `
+                                    <div class="project-chosen-idea-banner" style="margin-top:0.5rem; margin-bottom:0.5rem; padding:0.45rem 0.75rem; background:rgba(16, 185, 129, 0.12); border-left:4px solid #10b981; border-radius:6px; font-size:0.82rem; color:#047857; font-weight:600; display:flex; align-items:center; gap:8px;">
+                                        <i class="bi bi-check-circle-fill" style="color:#10b981; font-size:1rem;"></i>
+                                        <span>Projet validé : ${escapeHtml(chosen.title)}</span>
+                                    </div>
+                                    `;
+                                }
+                                return '';
+                            })()}
                         </div>
 
                         <!-- Métadonnées autonomes : Dates, Durée, Lieu -->
@@ -249,6 +271,13 @@ export class AcademicView {
                         ${(p.notes || p.description) ? `
                             <div class="project-free-notes">
                                 <p>${escapeHtml(p.notes || p.description)}</p>
+                            </div>
+                        ` : ''}
+                        ${p.resourceUrl && sanitizeUrl(p.resourceUrl) ? `
+                            <div style="margin:0.5rem 0 0.75rem 0;">
+                                <a href="${escapeHtml(sanitizeUrl(p.resourceUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="display:inline-flex; align-items:center; gap:0.4rem; text-decoration:none;">
+                                    <i class="bi bi-cpu"></i> Ouvrir l'atelier interactif Arduino 3D (IoT)
+                                </a>
                             </div>
                         ` : ''}
 
@@ -340,6 +369,9 @@ export class AcademicView {
                         <p style="font-size:0.9rem; color:var(--text-secondary); margin:0;">
                             Suivi des formations obligatoires et complémentaires du programme intensif (50 min/jour).
                         </p>
+                        <a href="https://learn-arduino-red.vercel.app/fr/#board" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:0.35rem; margin-top:0.35rem; font-size:0.82rem; font-weight:600; color:var(--accent-primary); text-decoration:none;">
+                            <i class="bi bi-cpu"></i> Pratique IoT sans matériel : Simulateur & Leçons Arduino 3D &rarr;
+                        </a>
                     </div>
                     <button type="button" id="btn-add-certification" class="btn btn-primary btn-sm">
                         <i class="bi bi-plus-lg"></i> Ajouter une formation
@@ -552,6 +584,11 @@ export class AcademicView {
             tab.addEventListener('click', (e) => {
                 const id = parseInt(e.currentTarget.getAttribute('data-id'), 10);
                 this.selectedBlock = id;
+                try {
+                    if (typeof localStorage !== 'undefined') {
+                        localStorage.setItem('academic_selected_block', String(id));
+                    }
+                } catch (_) {}
                 this.render(this.app.state);
             });
         });
@@ -732,6 +769,12 @@ export class AcademicView {
                         await this.app.projectEngine.deleteProject(id);
                         if (this.app.refreshProjects) await this.app.refreshProjects();
                     }
+                    this.selectedBlock = 1;
+                    try {
+                        if (typeof localStorage !== 'undefined') {
+                            localStorage.setItem('academic_selected_block', '1');
+                        }
+                    } catch (_) {}
                     if (this.app.renderView) {
                         await this.app.renderView('academic');
                     } else {
@@ -784,6 +827,12 @@ export class AcademicView {
                     } else if (this.app.projectEngine) {
                         await this.app.projectEngine.saveProject(p);
                     }
+                    this.selectedBlock = 1;
+                    try {
+                        if (typeof localStorage !== 'undefined') {
+                            localStorage.setItem('academic_selected_block', '1');
+                        }
+                    } catch (_) {}
                     if (this.app.renderView) {
                         await this.app.renderView('academic');
                     } else {
@@ -817,6 +866,12 @@ export class AcademicView {
                     } else if (this.app.projectEngine) {
                         await this.app.projectEngine.saveProject(projectObj);
                     }
+                    this.selectedBlock = 1;
+                    try {
+                        if (typeof localStorage !== 'undefined') {
+                            localStorage.setItem('academic_selected_block', '1');
+                        }
+                    } catch (_) {}
                     if (this.app.renderView) {
                         await this.app.renderView('academic');
                     } else {
@@ -828,21 +883,39 @@ export class AcademicView {
 
         // --- GESTION PHASE 1 : SÉLECTION D'IDÉE PROJET ---
         this.container.querySelectorAll('.btn-select-idea').forEach(btn => {
-            btn.addEventListener('click', async () => {
+            btn.addEventListener('click', async (e) => {
+                if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
                 Motion.buttonTap(btn);
                 const projectId = btn.getAttribute('data-project-id');
                 const ideaId = btn.getAttribute('data-idea-id');
-                const projects = this.app.state.projects || (this.app.projectEngine ? await this.app.projectEngine.getProjects() : []);
+                const projects = (this.app.projectEngine ? await this.app.projectEngine.getProjects() : this.app.state.projects) || [];
                 const p = projects.find(proj => proj.id === projectId);
                 if (p && p.ideationStudies) {
                     p.ideationStudies.forEach(idea => {
                         idea.chosen = (idea.id === ideaId);
                     });
-                    if (this.app.projectEngine) {
+                    if (typeof this.app.saveProject === 'function') {
+                        await this.app.saveProject(p);
+                    } else if (this.app.projectEngine) {
                         await this.app.projectEngine.saveProject(p);
+                        if (typeof this.app.refreshProjects === 'function') {
+                            await this.app.refreshProjects();
+                        }
                     }
-                    if (this.app.renderView) await this.app.renderView('academic');
-                    else this.render(this.app.state);
+                    this.selectedBlock = 1;
+                    try {
+                        if (typeof localStorage !== 'undefined') {
+                            localStorage.setItem('academic_selected_block', '1');
+                        }
+                    } catch (_) {}
+                    if (this.app.renderView) {
+                        await this.app.renderView('academic');
+                    } else {
+                        this.render(this.app.state);
+                    }
                 }
             });
         });

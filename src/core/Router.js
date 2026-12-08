@@ -1,5 +1,5 @@
-import { DesktopView } from '../ui/DesktopView.js?v=106';
-import { AcademicView } from '../ui/AcademicView.js?v=106';
+import { DesktopView } from '../ui/DesktopView.js?v=107';
+import { AcademicView } from '../ui/AcademicView.js?v=107';
 import { PlanningView } from '../ui/PlanningView.js?v=103';
 import { FocusView } from '../ui/FocusView.js?v=11';
 import { BilanView } from '../ui/BilanView.js?v=5';

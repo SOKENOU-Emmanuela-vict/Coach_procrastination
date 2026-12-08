@@ -2,6 +2,7 @@ export class StudyRecord {
     constructor(id, sessionId, date, startTime, skillId = null) {
         this.id = id;
         this.sessionId = sessionId;
+        this.title = "";
         this.skillId = skillId;
         this.date = date; // ISO string (YYYY-MM-DD)
         

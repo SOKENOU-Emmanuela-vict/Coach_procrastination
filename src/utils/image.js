@@ -41,3 +41,4 @@ export function resizeImageToMax256(file) {
         reader.readAsDataURL(file);
     });
 }
+

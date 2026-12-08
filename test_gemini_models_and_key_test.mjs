@@ -53,7 +53,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
     const chosen = await provider.resolveModel();
     assert.strictEqual(chosen, "gemini-3.6-flash", "resolveModel doit choisir gemini-3.6-flash (le premier dispo selon l'ordre de préférence)");
     assert.strictEqual(provider.selectedModel, "gemini-3.6-flash", "Le modèle doit être gardé en mémoire pour la session");
-    
+
     globalThis.fetch = originalFetch;
     console.log("✅ PASS: 2. ListModels filtre generateContent et choisit le premier modèle selon la préférence");
 }
@@ -68,7 +68,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
         if (url.includes('/models?')) {
             return { ok: false, status: 404, json: async () => ({ error: { message: "ListModels unavailable" } }) };
         }
-        
+
         const match = url.match(/models\/([^:]+):generateContent/);
         const m = match ? match[1] : '';
         requestedModels.push(m);
@@ -95,7 +95,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
     const provider = new GeminiProvider("AIzaSyFakeKey123");
     provider.retryDelayMs = 0;
     const text = await provider.generate("Test prompt");
-    
+
     assert(text.includes("gemini-3.6-flash"), "La réponse doit provenir du modèle de repli");
     assert.deepStrictEqual(requestedModels, ["gemini-3.8-flash", "gemini-3.6-flash"], "3.8-flash a échoué (404) puis repli immédiat sur 3.6-flash");
     assert.strictEqual(provider.lastModelUsed, "gemini-3.6-flash", "Le dernier modèle utilisé doit être 3.6-flash");
@@ -107,7 +107,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
 // 4. Bouton tester ma clé : clé invalide (400/403) ou quota (429) -> message clair
 {
     const originalFetch = globalThis.fetch;
-    
+
     // Test 403
     globalThis.fetch = async () => ({
         ok: false,
@@ -262,7 +262,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
     const originalOnLineDesc = Object.getOwnPropertyDescriptor(globalThis.navigator || {}, 'onLine');
     try {
         Object.defineProperty(globalThis.navigator, 'onLine', { value: false, configurable: true });
-    } catch (_) {}
+    } catch (_) { }
     globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
     const pOffline = new GeminiProvider(testKeyAIza);
     const resOffline = await pOffline.testKey();
@@ -273,7 +273,7 @@ console.log("✅ PASS: 1. Modèle principal gemini-3.8-flash et liste de repli c
     if (originalOnLineDesc) {
         Object.defineProperty(globalThis.navigator, 'onLine', originalOnLineDesc);
     } else {
-        try { Object.defineProperty(globalThis.navigator, 'onLine', { value: true, configurable: true }); } catch (_) {}
+        try { Object.defineProperty(globalThis.navigator, 'onLine', { value: true, configurable: true }); } catch (_) { }
     }
     console.log("✅ PASS: 6f. Cas réellement détectable : navigateur hors-ligne (navigator.onLine === false)");
 

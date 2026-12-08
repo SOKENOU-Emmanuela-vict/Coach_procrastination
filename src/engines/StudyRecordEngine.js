@@ -32,6 +32,7 @@ export class StudyRecordEngine {
             new Date().toISOString(),
             session.skillId || session.subjectId || session.projectId || (Array.isArray(session.skillIds) ? session.skillIds[0] : session.skillIds)
         );
+        record.title = session.title || '';
         
         let delayMinutes = 0;
         if (session.startTime) {
