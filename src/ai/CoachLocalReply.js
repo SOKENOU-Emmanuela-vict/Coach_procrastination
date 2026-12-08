@@ -1,5 +1,5 @@
 import { describeGeminiFailure } from './GeminiProvider.js';
-import { parseCourseQuery, parseCourseRevisionIntent, parseDailyProgramIntent } from './ChatIntentParser.js';
+import { parseCourseQuery, parseCourseRevisionIntent, parseDailyProgramIntent, parseFocusedRevisionDayIntent, parseClearAroundTimetableIntent } from './ChatIntentParser.js';
 
 function extractSnippet(content, keyword = '', maxLen = 180) {
     if (!content) return '';
@@ -93,6 +93,14 @@ export class CoachLocalReply {
     static detectExactIntent(query) {
         if (!query) return null;
         const q = String(query).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_]/g, ' ').trim();
+
+        // 0. Révision ciblée ou nettoyage autour de l'emploi du temps avant 'today'
+        if (parseClearAroundTimetableIntent(query)) {
+            return 'clear_around_timetable';
+        }
+        if (parseFocusedRevisionDayIntent(query)) {
+            return 'plan_focused_method_day';
+        }
 
         // 1. Qu'est-ce qu'il me reste aujourd'hui ? / tâches restantes
         if (/qu'?\s*est\s*ce\s*qu'?\s*il\s*(me\s*)?reste(\s+a\s+faire)?\s+aujourd'?\s*hui|que\s+me\s+reste\s*t\s*il\s*aujourd'?\s*hui|taches?\s+restantes?\s+(aujourd'?\s*hui|du\s+jour)|qu'?\s*il\s*me\s*reste\s*aujourd'?\s*hui|reste\s+aujourd'?\s*hui/.test(q)) {
@@ -407,7 +415,9 @@ export class CoachLocalReply {
         }
 
         // 1. Détection des questions locales exactes
-        const exactIntent = CoachLocalReply.detectExactIntent(query);
+        let exactIntent = CoachLocalReply.detectExactIntent(query);
+        if (context && context.clearedScheduleResult) exactIntent = 'clear_around_timetable';
+        else if (context && context.focusedMethodPlan) exactIntent = 'plan_focused_method_day';
 
         // 1.0.1 Tâches restantes du jour : Qu'est-ce qu'il me reste aujourd'hui ?
         if (exactIntent === 'remaining_today') {
@@ -587,6 +597,62 @@ export class CoachLocalReply {
                 message,
                 question: null,
                 facts: { topic: 'courses', count: sorted.length }
+            };
+        }
+
+        // 1.1.5ter Nettoyage réel des blocs autour de l'emploi du temps
+        if (exactIntent === 'clear_around_timetable') {
+            const res = context.clearedScheduleResult || { removedCount: 0, keptCoursesCount: 0, scope: 'week' };
+            const scopeLabel = res.scope === 'today' ? "aujourd'hui" : 'cette semaine';
+            let answerText = '';
+            if (res.removedCount > 0) {
+                answerText = `C'est fait : j'ai supprimé **${res.removedCount} bloc${res.removedCount > 1 ? 's' : ''}** généré${res.removedCount > 1 ? 's' : ''} autour de ton emploi du temps (${scopeLabel}) et conservé uniquement tes **${res.keptCoursesCount} cours/examens**. Ton Planning et Programme d'aujourd'hui sont à jour.`;
+            } else {
+                answerText = `Aucun bloc généré autour de ton emploi du temps n'était présent (${scopeLabel}). Tes **${res.keptCoursesCount} cours/examens** restent intacts.`;
+            }
+            const message = [statusLine, answerText].filter(Boolean).join('\n');
+            return {
+                message,
+                question: null,
+                facts: { topic: 'clear_around_timetable', removedCount: res.removedCount, keptCoursesCount: res.keptCoursesCount }
+            };
+        }
+
+        // 1.1.5bis Planification méthodologique ciblée d'une matière (blocs adaptés + pauses)
+        if (exactIntent === 'plan_focused_method_day') {
+            const plan = context.focusedMethodPlan || null;
+            const allEvents = [...sessions, ...(planning.events || []), ...(context.temporalEvents || [])];
+            const methodEvents = (plan && Array.isArray(plan.scheduled) && plan.scheduled.length > 0)
+                ? plan.scheduled
+                : allEvents.filter(e => e && e.date === today && e.source === 'focused_method_day');
+
+            let answerText = "";
+            if (methodEvents.length > 0) {
+                const workBlocks = methodEvents.filter(e => e.type !== 'break');
+                const breakBlocks = methodEvents.filter(e => e.type === 'break');
+                const prof = plan && plan.profile ? plan.profile : null;
+                const subjName = (plan && plan.subjectName) || (prof && prof.subjectName) || 'ta matière';
+                const totalWork = workBlocks.reduce((s, e) => s + (e.duration || 0), 0);
+                const totalBreak = breakBlocks.reduce((s, e) => s + (e.duration || 0), 0);
+                const methodLabel = prof ? prof.methodName : 'Cycle Actif + Pauses incluses';
+                const lines = methodEvents.map(e => {
+                    const slot = `${e.startTime || '?'}–${e.endTime || '?'}`;
+                    if (e.type === 'break') {
+                        return `• ${slot} : ☕ Pause récupération (${e.duration}m)${e.notes ? ` — ${e.notes}` : ''}`;
+                    }
+                    const phase = e.studyMethod && e.studyMethod.phase ? e.studyMethod.phase : e.title;
+                    return `• ${slot} : 📘 ${phase} (${e.duration}m)${e.notes ? `\n   ↳ ${e.notes}` : ''}`;
+                });
+                answerText = `C'est programmé pour **${subjName}** (${CoachLocalReply._frDay(methodEvents[0].date || today)}) selon la méthode **${methodLabel}** (${workBlocks.length} bloc${workBlocks.length > 1 ? 's' : ''} = ${totalWork} min de travail actif + ${totalBreak} min de pause) :\n${lines.join('\n')}\nRetrouve chaque bloc et sa pause dans **Programme d'aujourd'hui** (avec chrono & sonnerie) et dans ton **Planning** !`;
+            } else {
+                const reason = plan && plan.reason ? ` (${plan.reason})` : '';
+                answerText = `Je n'ai pas pu placer de bloc de révision adapté sur ce créneau${reason}. Donne-moi une plage horaire plus large (ex. « révisions de structures algébriques jusqu'à 17h »).`;
+            }
+            const message = [statusLine, answerText].filter(Boolean).join('\n');
+            return {
+                message,
+                question: null,
+                facts: { topic: 'focused_method_day', count: methodEvents.length }
             };
         }
 

@@ -81,6 +81,7 @@ export function parseFrenchDate(t, today = new Date()) {
 export function parseExamAnnouncement(text, today = new Date()) {
     const t = norm(text);
     if (!t || t.length > 240) return null;
+    if (/\b(peux[- ]tu|pourrais[- ]tu|fais[- ]moi|organise[- ]moi|fais le planning|fais mon planning|faire mon planning|plan de revision|planning de revision)\b/.test(t)) return null;
     const kind = KINDS.find(k => k.re.test(t));
     if (!kind) return null;
     if (/\?\s*$/.test(String(text).trim()) && !/\b(j ai|on a|nous avons|il y a)\b/.test(t)) return null;
@@ -166,6 +167,10 @@ export function parseBookProgress(text) {
 /** « ajoute faire les courses », « rappelle moi de faire le ménage », « il faut que je fasse les vitres » */
 export function parsePersonalTaskCreation(text) {
     const t = norm(text);
+    if (!t || t.length > 100) return null;
+    if (t.includes('?') || /\b(planning|programme|reviser|revisions|revision|examen|examens|devoir|cours|emploi du temps|coach|expos[ée]|aide moi|peux[- ]tu|pourrais[- ]tu)\b/.test(t)) {
+        return null;
+    }
     const m = t.match(/\b(ajoute|rappelle moi de|il faut que je|je dois|penser a)\s+(.+)\b/);
     if (!m) return null;
     const isTaskContext = t.includes('tache') || t.includes('taches') || m[1].includes('rappelle') || m[1].includes('faut que') || m[1].includes('dois') || m[1].includes('penser a');
@@ -284,4 +289,114 @@ export function parseDailyProgramIntent(text) {
     if (!t || t.length > 150) return false;
     return /\b(programme\s+(?:3\s*h|3\s*heures|intensif)|planifie\s+(?:mon\s+)?programme|mes\s+3\s*heures|3\s*h\s+par\s+jour|programme\s+du\s+jour)\b/.test(t)
         || t === 'programme 3h' || t === 'programme intensif' || t === 'mes 3h';
+}
+
+const fmtHHMM = (hStr, mStr) => {
+    const h = parseInt(hStr, 10);
+    const m = mStr ? parseInt(mStr, 10) : 0;
+    if (isNaN(h) || h < 0 || h > 23 || isNaN(m) || m < 0 || m > 59) return null;
+    return `${pad(h)}:${pad(m)}`;
+};
+
+/**
+ * Extrait startTime / endTime depuis une expression horaire française (« jusqu'à 15h », « de 12h30 à 15h », « jusu'à 15h »).
+ */
+export function parseTimeRangeFromText(text) {
+    const t = norm(text);
+    if (!t) return { startTime: null, endTime: null };
+
+    let startTime = null;
+    let endTime = null;
+
+    const rangeMatch = t.match(/\bde\s+(\d{1,2})\s*(?:h|:)\s*(\d{0,2})\s*(?:a|au|jusqu\s*a|jusqua|-)\s*(\d{1,2})\s*(?:h|:)\s*(\d{0,2})\b/);
+    if (rangeMatch) {
+        startTime = fmtHHMM(rangeMatch[1], rangeMatch[2]);
+        endTime = fmtHHMM(rangeMatch[3], rangeMatch[4]);
+        return { startTime, endTime };
+    }
+
+    const endMatch = t.match(/\b(?:jusqu\s*a|jusqua|jusu\s*a|jusua|jusque|avant|fini(?:r|s)?\s+a)\s*(\d{1,2})\s*(?:h|:)\s*(\d{0,2})\b/);
+    if (endMatch) {
+        endTime = fmtHHMM(endMatch[1], endMatch[2]);
+    }
+
+    const startMatch = t.match(/\b(?:a\s+partir\s+de|des|depuis)\s+(\d{1,2})\s*(?:h|:)\s*(\d{0,2})\b/);
+    if (startMatch) {
+        startTime = fmtHHMM(startMatch[1], startMatch[2]);
+    }
+
+    return { startTime, endTime };
+}
+
+/**
+ * Détecte une précision horaire courte en suivi de conversation (ex. « jusqu'à 15h », « jusu'à 15h », « de 13h à 15h »).
+ */
+export function parseFocusedTimeOnly(text) {
+    const t = norm(text);
+    if (!t || t.length > 60) return null;
+    const range = parseTimeRangeFromText(t);
+    if (!range.endTime && !range.startTime) return null;
+    if (/\b(revis|examen|note|livre|projet)\b/.test(t)) return null;
+    return range;
+}
+
+/**
+ * Détection des demandes ciblées de révision par blocs adaptés sur une journée :
+ * Ex : « programme ma journée sur des blocs d'heure de révisions de structure algébriques pour cette journée jusqu'à 15h »
+ */
+export function parseFocusedRevisionDayIntent(text, today = new Date()) {
+    const t = norm(text);
+    if (!t) return null;
+
+    const hasScheduleAction = /\b(programm\w*|planifi\w*|cal\w*|organis\w*|prepar\w*|gener\w*|mets|fais|reparti\w*)\b/.test(t)
+        || /\bblocs?\s+(?:d\s*heure|horaires?|de\s+revisions?)\b/.test(t);
+    const hasRevisionCue = /\b(revis\w*|etud\w*|bachot\w*|travaill\w*)\b/.test(t);
+    if (!hasScheduleAction || !hasRevisionCue) return null;
+
+    const mSubj = t.match(/\b(?:revisions?|reviser|etudier|travailler|bachoter)\s+(?:de|d|du|des|sur|en|pour|la\s+matiere)?\s*([^.!?\n()]+?)(?:\s+(?:pour\s+(?:cette\s+journee|aujourd\s*hui|demain)|aujourd\s*hui|cette\s+journee|demain|jusqu\s*a|jusqua|jusu\s*a|avant|a\s+partir\s+de|de\s+\d{1,2}\s*h|avec\s+(?:des\s+)?pauses?|sans\s+pauses?|en\s+blocs?|par\s+blocs?)|[.,!?\n()]|$)/);
+    if (!mSubj) return null;
+
+    let subjectPhrase = mSubj[1]
+        .replace(/^(?:la|le|les|des|du|de|d|un|une)\s+/, '')
+        .replace(/\b(s\s*il\s*te\s*plait|stp|ce\s+jour)\b/g, '')
+        .trim();
+
+    if (!subjectPhrase || subjectPhrase.length < 3) return null;
+    if (/^(la\s+semaine|mes\s+cours|les\s+cours|cours|mon\s+examen|ma\s+journee|aujourd\s*hui|demain)$/.test(subjectPhrase)) {
+        return null;
+    }
+
+    const { startTime, endTime } = parseTimeRangeFromText(t);
+    const dateInfo = parseFrenchDate(t, today);
+
+    return {
+        subjectPhrase,
+        date: dateInfo ? dateInfo.date : fmt(new Date(today.getFullYear(), today.getMonth(), today.getDate())),
+        startTime,
+        endTime,
+        includeBreaks: !/\bsans\s+pauses?\b/.test(t)
+    };
+}
+
+/**
+ * Détection des demandes de suppression des blocs générés autour de l'emploi du temps
+ * (Programme 3h, révisions auto, blocs ciblés), en gardant intacts les cours & examens :
+ * Ex : « supprime tous les autres programmes autour », « supprime le programme autour de l'emploi du temps »
+ */
+export function parseClearAroundTimetableIntent(text, today = new Date()) {
+    const t = norm(text);
+    if (!t) return null;
+
+    const hasDeleteVerb = /\b(supprim\w*|effac\w*|enlev\w*|retir\w*|vid\w*|nettoi\w*|garde\s+(?:uniquement|seulement|strictement)|ne\s+garde\s+que)\b/.test(t);
+    const hasProgramTarget = /\b(autres?\s+programmes?|programmes?\s+autour|programme\s*3\s*h|autour\s+de\s+l?\s*emploi|autour\s+des\s+cours|autour\s+du\s+planning|ce\s+qui\s+est\s+autour|tout\s+autour|tous\s+les\s+blocs|uniquement\s+l?\s*emploi\s+du\s+temps|seulement\s+l?\s*emploi\s+du\s+temps|strictement\s+l?\s*emploi|que\s+mes\s+cours)\b/.test(t)
+        || (/\b(supprim\w*|effac\w*|enlev\w*|retir\w*)\b/.test(t) && /\b(programme|programmes|revisions?|blocs?)\b/.test(t) && /\b(autour|emploi\s+du\s+temps|cours|edt)\b/.test(t));
+
+    if (!hasDeleteVerb || !hasProgramTarget) return null;
+
+    const isTodayOnly = /\b(aujourd\s*hui|du\s+jour|pour\s+aujourd\s*hui|ce\s+jour)\b/.test(t) && !/\bsemaine\b/.test(t);
+    const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return {
+        scope: isTodayOnly ? 'today' : 'week',
+        date: fmt(base)
+    };
 }

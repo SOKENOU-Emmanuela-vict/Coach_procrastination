@@ -23,6 +23,21 @@ export class CoachAI {
     async analyze(context, query = null) {
         const recommendations = [];
 
+        // 0. Réponse directe si une planification méthodologique ou un nettoyage ciblé vient d'être exécuté
+        if (query && context && (context.focusedMethodPlan || context.clearedScheduleResult)) {
+            const local = await CoachLocalReply.resolve(context, query, null, this.knowledgeRetriever || (context && context.knowledgeRetriever));
+            return [{
+                id: `coach_action_${Date.now()}`,
+                type: 'INFO',
+                title: context.clearedScheduleResult ? 'Planning allégé' : 'Programme méthodologique planifié',
+                message: local.message,
+                evidence: [context.clearedScheduleResult ? 'engine=ClearSchedule' : 'engine=StudyMethodPlanner'],
+                actionable: false,
+                planningRequest: null,
+                decisionType: 'LOCAL_REPLY'
+            }];
+        }
+
         // 1. Raisonnement Déterministe (Règles métier dures)
         const deterministicDecisions = CoachReasoning.analyze(context);
         
@@ -116,7 +131,9 @@ export class CoachAI {
                         deadline: linkedAssessment ? linkedAssessment.targetDate : null,
                         payload: payload
                     };
-                    rec.message += ` Je recommande de planifier cela (${rec.planningRequest.duration} min).`;
+                    if (!/\b\d+\s*min/i.test(String(rec.message || ''))) {
+                        rec.message += ` (Durée : ${rec.planningRequest.duration} min)`;
+                    }
                 } else if (llmDecision.type === "checkin_intent" && llmDecision.intent) {
                     // Bilan du soir complet : on propose de l'enregistrer (la date est injectée par l'App, jamais par le LLM)
                     const payload = { ...(llmDecision.intent.payload || {}) };
@@ -171,6 +188,23 @@ export class CoachAI {
         }
         const assistantTexts = ((context && context.conversation) || []).filter(m => m && m.role === 'assistant').map(m => String(m.content || '').trim());
         const said = new Set(assistantTexts);
+        if (llmStatus && llmStatus.ok) {
+            // En conversation réussie avec Gemini, éviter le spam des cartes passives du tableau de bord
+            // (créneaux libres, alertes répétées, rappel d'évaluation passée ou risque procrastination).
+            const CHAT_DASHBOARD_NOISE = new Set([
+                ...COVERED_BY_LOCAL_REPLY,
+                'CONSIDER_AVAILABLE_SLOT',
+                'ADDRESS_PROCRASTINATION_RISK',
+                'REVIEW_PAST_DUE_ASSESSMENT',
+                'RELAY_ACADEMIC_ALERT'
+            ]);
+            return recs.filter(r => {
+                if (r.id && String(r.id).startsWith('coach_llm_')) return true;
+                if (r.decisionType === 'LOCAL_REPLY' || r.decisionType === 'RESOLVE_SCHEDULE_CONFLICT') return true;
+                if (r.actionable && !CHAT_DASHBOARD_NOISE.has(r.decisionType)) return true;
+                return false;
+            });
+        }
         return recs.filter(r => r.actionable || r.decisionType === 'LOCAL_REPLY'
             || (!said.has(String(r.message || '').trim()) && !CoachAI._alreadySaidTopic(r, assistantTexts)));
     }
