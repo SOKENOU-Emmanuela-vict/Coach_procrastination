@@ -1,4 +1,4 @@
-const CACHE_NAME = 'learning-os-v2.23';
+const CACHE_NAME = 'learning-os-v2.35';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -59,6 +59,7 @@ const ASSETS_TO_CACHE = [
   './src/engines/RiskEngine.js',
   './src/engines/ScheduleIngestionEngine.js',
   './src/engines/SchedulerEngine.js',
+  './src/engines/StudyMethodPlanner.js',
   './src/engines/StudyRecordEngine.js',
   './src/engines/SubjectMatcher.js',
   './src/engines/TextNormalizer.js',
@@ -87,12 +88,15 @@ const ASSETS_TO_CACHE = [
   './src/models/Subject.js',
   './src/models/User.js',
   './src/models/WeeklyReview.js',
+  './src/services/FirebaseAuthService.js',
+  './src/services/FirestoreSyncProvider.js',
   './src/services/IndexedDBProvider.js',
   './src/services/MemoryProvider.js',
   './src/services/NotificationService.js',
   './src/services/StorageProvider.js',
   './src/ui/AcademicView.js',
   './src/ui/BilanView.js',
+  './src/ui/CloudAccountModal.js',
   './src/ui/CoachChatView.js',
   './src/ui/DesktopView.js',
   './src/ui/DocumentsModal.js',
@@ -102,6 +106,8 @@ const ASSETS_TO_CACHE = [
   './src/ui/LifeView.js',
   './src/ui/motion.js',
   './src/ui/PlanningView.js',
+  './src/ui/QuickCompanion.js',
+  './src/ui/styles/companion.css',
   './src/ui/styles/main.css',
   './src/ui/styles/univers-bureau.css',
   './src/ui/styles/univers-coach.css',

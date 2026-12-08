@@ -1,8 +1,10 @@
 import { IndexedDBProvider } from '../services/IndexedDBProvider.js';
+import { FirebaseAuthService } from '../services/FirebaseAuthService.js';
+import { FirestoreSyncProvider } from '../services/FirestoreSyncProvider.js';
 import { SchedulerEngine } from '../engines/SchedulerEngine.js?v=11';
 import { StudyRecordEngine } from '../engines/StudyRecordEngine.js';
 import { CheckInEngine } from '../engines/CheckInEngine.js';
-import { App } from './App.js?v=23';
+import { App } from './App.js?v=24';
 import { AppLogger } from '../utils/AppLogger.js';
 import { WeeklyReviewEngine } from '../engines/WeeklyReviewEngine.js';
 import { ChatHistoryEngine } from '../engines/ChatHistoryEngine.js';
@@ -11,30 +13,36 @@ import { AppPresenceEngine } from '../engines/AppPresenceEngine.js';
 export class Bootstrap {
     static async init() {
         AppLogger.info("Démarrage du Bootstrap du Learning OS...");
-        
-        let storage, scheduler, studyRecordEngine, checkInEngine, weeklyReviewEngine, chatHistoryEngine, presenceEngine;
-        
+
+        let storage, firebaseAuth, scheduler, studyRecordEngine, checkInEngine, weeklyReviewEngine, chatHistoryEngine, presenceEngine;
+
         try {
-            storage = new IndexedDBProvider();
+            const localProvider = new IndexedDBProvider();
+            firebaseAuth = new FirebaseAuthService();
+            storage = new FirestoreSyncProvider(firebaseAuth, localProvider);
             await storage.initPromise;
-            
+
             // Migration script
-            const ls = window.localStorage;
-            if (ls.getItem('study_history') && !ls.getItem('migration_done')) {
+            const ls = typeof window !== 'undefined' ? window.localStorage : null;
+            if (ls && ls.getItem('study_history') && !ls.getItem('migration_done')) {
                 AppLogger.info("Starting migration from LocalStorage to IndexedDB...");
+                const existingEvents = await storage.loadData('events');
                 for (let i = 0; i < ls.length; i++) {
                     const key = ls.key(i);
-                    if (key !== 'migration_done') {
+                    if (key !== 'migration_done' && !key.startsWith('idb_backup_')) {
                         try {
+                            if (key === 'events' && Array.isArray(existingEvents) && existingEvents.length > 0) {
+                                continue;
+                            }
                             const data = JSON.parse(ls.getItem(key));
                             await storage.saveData(key, data);
-                        } catch(e) {}
+                        } catch (e) { }
                     }
                 }
                 ls.setItem('migration_done', 'true');
                 AppLogger.info("Migration to IndexedDB complete!");
             }
-            
+
             // Nettoyage de l'ancien cache bootcamp (si encore présent sur la machine de l'utilisateur)
             await storage.clearData('bootcamp_program');
             await storage.clearData('bootcamp_program_version');
@@ -86,32 +94,32 @@ export class Bootstrap {
                 AppLogger.info("Migration journaux terminée et clé daily_journals supprimée.");
             }
         } catch (e) { AppLogger.error("Erreur Storage: " + e.message); }
-        
+
         try {
             scheduler = new SchedulerEngine(storage);
         } catch (e) { AppLogger.error("Erreur Scheduler: " + e.message); }
-        
+
 
         try {
             studyRecordEngine = new StudyRecordEngine(storage);
         } catch (e) { AppLogger.error("Erreur StudyRecord: " + e.message); }
-        
+
         try {
             checkInEngine = new CheckInEngine(storage, null, scheduler, studyRecordEngine);
         } catch (e) { AppLogger.error("Erreur CheckIn: " + e.message); }
-        
+
         try {
             weeklyReviewEngine = new WeeklyReviewEngine(storage, null, scheduler, studyRecordEngine, checkInEngine);
         } catch (e) { AppLogger.error("Erreur WeeklyReview: " + e.message); }
-        
+
         try {
             chatHistoryEngine = new ChatHistoryEngine(storage);
         } catch (e) { AppLogger.error("Erreur ChatHistory: " + e.message); }
-        
+
         try {
             presenceEngine = new AppPresenceEngine(storage);
         } catch (e) { AppLogger.error("Erreur PresenceEngine: " + e.message); }
-        
+
         if (!storage || !scheduler || !studyRecordEngine || !checkInEngine || !chatHistoryEngine) {
             console.error("Erreur critique: Moteurs non initialisés.");
             return;
@@ -119,6 +127,7 @@ export class Bootstrap {
 
         // Le seed académique est fait une seule fois, dans App.start() (avec l'AcademicEngine de l'App).
         const app = new App(storage, scheduler, studyRecordEngine, checkInEngine, null, weeklyReviewEngine, chatHistoryEngine, presenceEngine);
+        app.firebaseAuth = firebaseAuth;
         try {
             await app.start();
             window.addEventListener('beforeunload', () => {
@@ -141,7 +150,7 @@ export class Bootstrap {
             console.error(err);
             return null;
         }
-        
+
         AppLogger.info("Bootstrap terminé. Application prête.");
         return app;
     }

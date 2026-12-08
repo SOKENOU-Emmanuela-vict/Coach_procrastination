@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const ROOT_FILES_TO_COPY = ['index.html', 'manifest.webmanifest', 'sw.js'];
-const DIRS_TO_COPY = ['src', 'vendor', 'assets', 'data'];
+const DIRS_TO_COPY = ['src', 'vendor', 'assets', 'data', 'books'];
 
 function isForbiddenArtifact(name) {
     const lower = name.toLowerCase();
@@ -14,6 +14,7 @@ function isForbiddenArtifact(name) {
         lower === '.ds_store' ||
         lower === 'thumbs.db' ||
         lower === 'api_key.txt' ||
+        lower === 'firebase_config.json' ||
         lower.startsWith('.env') ||
         lower.endsWith('.key')
     );

@@ -8,7 +8,10 @@ node_modules/
 .env
 .env.*
 api_key.txt
+firebase_config.json
 *.key
+.learning_os_state*.json*
+scratch/
 
 # Dossier de publication généré (Firebase Hosting & Capacitor) et cache Firebase
 www/

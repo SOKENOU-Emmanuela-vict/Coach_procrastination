@@ -12,7 +12,7 @@ import { KnowledgeRetriever } from '../engines/KnowledgeRetriever.js';
 import { AcademicSeeder } from '../data/AcademicSeeder.js';
 import { CURRICULUM_SEED_VERSION, CURRICULUM_YEAR } from '../data/AcademicCurriculum.js';
 import { RiskEngine } from '../engines/RiskEngine.js';
-import { parseLocalDate, timeToMinutes, minutesToTime } from '../utils/dateUtils.js';
+import { parseLocalDate, timeToMinutes, minutesToTime, addDaysStr } from '../utils/dateUtils.js';
 import { PlanningIntent } from '../models/PlanningIntent.js';
 import { Grade } from '../models/Grade.js';
 import { CoachContextBuilder } from '../ai/CoachContext.js';
@@ -21,13 +21,16 @@ import { TimetableImportEngine, DEFAULT_GROUP } from '../engines/TimetableImport
 import { CourseProgressEngine } from '../engines/CourseProgressEngine.js';
 import { SubjectMatcher } from '../engines/SubjectMatcher.js';
 import { ExamRevisionPlanner } from '../ai/ExamRevisionPlanner.js';
-import { parseExamAnnouncement, parseGradeAnswer, parseGradeStatement, isNotYetAnswer, parseBookProgress, parsePersonalTaskCreation, parseTaskCompletion, parseItemUpdate, parseItemDeletion, parseCourseRevisionIntent, parseDailyProgramIntent } from '../ai/ChatIntentParser.js';
+import { parseExamAnnouncement, parseGradeAnswer, parseGradeStatement, isNotYetAnswer, parseBookProgress, parsePersonalTaskCreation, parseTaskCompletion, parseItemUpdate, parseItemDeletion, parseCourseRevisionIntent, parseDailyProgramIntent, parseFocusedRevisionDayIntent, parseFocusedTimeOnly, parseClearAroundTimetableIntent } from '../ai/ChatIntentParser.js';
 import { DailySnapshotEngine } from '../engines/DailySnapshotEngine.js';
 import { CourseRevisionScheduler } from '../engines/CourseRevisionScheduler.js';
+import { StudyMethodPlanner } from '../engines/StudyMethodPlanner.js';
 import { NotificationService } from '../services/NotificationService.js';
 import { LanguageEngine } from '../engines/LanguageEngine.js';
 import { Event } from '../models/Event.js';
 import { EventModal } from '../ui/EventModal.js';
+import { QuickCompanion } from '../ui/QuickCompanion.js';
+import { CloudAccountModal } from '../ui/CloudAccountModal.js';
 import { deepSanitizeObject } from '../utils/security.js';
 
 // Disponibilités par défaut tant qu'aucune n'a été saisie (seulement après un premier import d'emploi du temps)
@@ -67,8 +70,14 @@ export class App {
             planningIntelligence: this.planningIntelligence,
             storage
         });
+        this.studyMethodPlanner = new StudyMethodPlanner(this.planningEngine, storage, {
+            nowProvider: () => this.getPedagogicalDateObject()
+        });
         this.notificationService = new NotificationService();
         this.clock = () => new Date();
+        this.quickCompanion = new QuickCompanion(this);
+        this.firebaseAuth = (storage && storage.authService) || null;
+        this.cloudModal = null;
 
         this.state = {
             currentView: 'desktop',
@@ -206,11 +215,12 @@ export class App {
         return Boolean(this.coachEngine.llmProvider);
     }
 
-    getPedagogicalDateObject(dateObj = new Date()) {
-        return new Date(dateObj); // Date standard (pas de décalage)
+    getPedagogicalDateObject(dateObj = null) {
+        const base = dateObj || (this.clock ? this.clock() : new Date());
+        return new Date(base); // Date standard (pas de décalage)
     }
 
-    getPedagogicalDate(dateObj = new Date()) {
+    getPedagogicalDate(dateObj = null) {
         return this.getPedagogicalDateObject(dateObj).toLocaleDateString('fr-CA');
     }
 
@@ -243,6 +253,16 @@ export class App {
         }
         await this.refreshAcademicSubjects();
 
+        const isStandaloneCompanion = typeof window !== 'undefined' && window.location
+            && new URLSearchParams(window.location.search || '').get('mode') === 'companion';
+        if (isStandaloneCompanion) {
+            await this.refreshUserStats();
+            const rootEl = document.getElementById('app-root');
+            if (rootEl) rootEl.innerHTML = '';
+            await this.quickCompanion.mount({ standalone: true });
+            return;
+        }
+
         document.getElementById('app-root').innerHTML = '<p style="text-align:center;">Génération du planning... (Etape 2)</p>';
         // renderView rafraîchit l'état (plan du jour inclus) avant d'afficher : restauration de la dernière vue active
         let initialView = 'desktop';
@@ -255,11 +275,99 @@ export class App {
             }
         } catch (_) { }
         await this.renderView(initialView);
+        if (this.quickCompanion) {
+            try { await this.quickCompanion.mount(); } catch (e) { AppLogger.error("QuickCompanion: " + e.message); }
+        }
         // Messages proactifs du jour dans le chat (rappels d'examen, notes à donner, emploi du temps à importer)
         try { await this.syncProactiveCoachMessages(); } catch (e) { AppLogger.error("Messages du coach: " + e.message); }
 
         this.setupGlobalItemEditor();
         this.setupProfileModal();
+    }
+
+    getCloudStatus() {
+        const auth = this.firebaseAuth || (this.storage && this.storage.authService) || null;
+        if (!auth) {
+            return { configured: false, signedIn: false, email: '', uid: null, projectId: '', lastSyncAt: null, lastSyncError: null };
+        }
+        const cfg = auth.getConfig();
+        const user = auth.getUser();
+        return {
+            configured: auth.isConfigured(),
+            signedIn: auth.isSignedIn(),
+            email: user ? user.email : '',
+            uid: user ? user.uid : null,
+            projectId: cfg ? cfg.projectId : '',
+            lastSyncAt: this.storage && this.storage.lastSyncAt ? this.storage.lastSyncAt : null,
+            lastSyncError: this.storage && this.storage.lastSyncError ? this.storage.lastSyncError : null
+        };
+    }
+
+    openCloudAccountModal() {
+        if (!this.cloudModal) this.cloudModal = new CloudAccountModal(this);
+        this.cloudModal.open();
+    }
+
+    setFirebaseConfig(cfg) {
+        if (!this.firebaseAuth) return null;
+        return this.firebaseAuth.setConfig(cfg);
+    }
+
+    async signUpCloud(email, password, displayName = '') {
+        if (!this.firebaseAuth) throw new Error("Service Firebase indisponible.");
+        const user = await this.firebaseAuth.signUp(email, password, displayName);
+        if (displayName) {
+            const prof = await this._loadProfile();
+            await this.storage.saveData('user_profile', { ...prof, name: displayName });
+        }
+        const syncRes = await this.syncCloudNow();
+        return { user, ...syncRes };
+    }
+
+    async signInCloud(email, password) {
+        if (!this.firebaseAuth) throw new Error("Service Firebase indisponible.");
+        const user = await this.firebaseAuth.signIn(email, password);
+        const syncRes = await this.syncCloudNow();
+        return { user, ...syncRes };
+    }
+
+    async syncCloudNow() {
+        let res = { synced: false, uploaded: 0, downloaded: 0 };
+        if (this.storage && typeof this.storage.syncAll === 'function') {
+            res = await this.storage.syncAll({ timeoutMs: 0 });
+        }
+        await this.refreshAcademicSubjects();
+        await this.refreshUserStats();
+        if (this.router && this.state.currentView) {
+            await this.renderView(this.state.currentView, { refresh: false });
+        }
+        return res;
+    }
+
+    async signOutCloud({ clearLocal = false } = {}) {
+        if (this.firebaseAuth) this.firebaseAuth.signOut();
+        if (clearLocal && this.storage && typeof this.storage.getAllKeys === 'function') {
+            const keys = await this.storage.getAllKeys();
+            for (const k of keys) {
+                if (typeof this.storage.local?.clearData === 'function') {
+                    await this.storage.local.clearData(k);
+                } else {
+                    await this.storage.clearData(k);
+                }
+            }
+            if (typeof window !== 'undefined' && window.localStorage) {
+                Object.keys(window.localStorage).forEach(k => {
+                    if (k.startsWith('cloud_sync_ts_') || k === 'learning_os_cloud_pending_ops') {
+                        window.localStorage.removeItem(k);
+                    }
+                });
+            }
+        }
+        await this.refreshAcademicSubjects();
+        await this.refreshUserStats();
+        if (this.router && this.state.currentView) {
+            await this.renderView(this.state.currentView, { refresh: false });
+        }
     }
 
     setupGlobalItemEditor() {
@@ -536,7 +644,7 @@ export class App {
      * @param {boolean} options.useLLM - appeler le LLM (seulement à la demande : chat)
      * @param {Array} options.chatHistory - derniers messages [{role, content}]
      */
-    async buildCoachContext({ useLLM = false, chatHistory = null } = {}) {
+    async buildCoachContext({ useLLM = false, chatHistory = null, focusedMethodPlan = null, clearedScheduleResult = null } = {}) {
         // Avancement des cours + disponibilités par défaut (avant le calcul des créneaux)
         const courseProgress = await this.refreshCourseProgress();
         const gradeRequests = await this.computeGradeRequests();
@@ -616,7 +724,9 @@ export class App {
                 timetable: (this.state && this.state.timetableStatus) || null,
                 gradeRequests
             },
-            knowledgeRetriever: this.knowledgeRetriever
+            knowledgeRetriever: this.knowledgeRetriever,
+            focusedMethodPlan,
+            clearedScheduleResult
         };
     }
 
@@ -801,9 +911,41 @@ export class App {
     async changeTimetableGroup(preview, group) {
         const profile = await this._loadProfile();
         const subjects = (await this.academicEngine.getSubjects()) || [];
-        const updated = this.timetableImporter.selectGroup(preview, group, subjects, profile?.filiere || null);
+        const updated = this.timetableImporter.selectGroup(preview, group, subjects, profile?.filiere || null, preview?.targetWeekStart || null);
         this.pendingTimetablePreview = updated;
         return updated;
+    }
+
+    /** Aperçu recalculé pour une autre semaine cible. */
+    async changeTimetableTargetWeek(preview, newTargetWeekStart) {
+        const profile = await this._loadProfile();
+        const subjects = (await this.academicEngine.getSubjects()) || [];
+        const updated = this.timetableImporter.selectGroup(preview, preview.group, subjects, profile?.filiere || null, newTargetWeekStart);
+        this.pendingTimetablePreview = updated;
+        return updated;
+    }
+
+    /** Dernier import d'emploi du temps enregistré. */
+    async getLatestTimetableImport() {
+        const imports = (await this.storage.loadData('timetable_imports')) || [];
+        if (!Array.isArray(imports) || imports.length === 0) return null;
+        return imports[imports.length - 1];
+    }
+
+    /** Aperçu généré à partir de la dernière semaine importée pour la reconduire sur la semaine active. */
+    async createRenewTimetablePreview(targetWeekStart = null) {
+        const latest = await this.getLatestTimetableImport();
+        if (!latest) throw new Error("Aucun emploi du temps précédent à reconduire.");
+        const profile = await this._loadProfile();
+        const subjects = (await this.academicEngine.getSubjects()) || [];
+        const preview = this.timetableImporter.createPreviewFromPastImport(latest, {
+            targetWeekStart,
+            subjects,
+            filiere: profile?.filiere || null,
+            referenceDate: this._todayStr()
+        });
+        this.pendingTimetablePreview = preview;
+        return preview;
     }
 
     /**
@@ -820,8 +962,13 @@ export class App {
         }
         this.pendingTimetablePreview = null;
         if (this.state) {
-            // Le planning affiche la semaine importée (utile le dimanche, quand on importe la semaine suivante)
-            this.state.selectedDate = res.weekStart > this._todayStr() ? res.weekStart : null;
+            // Le planning affiche la semaine importée (avec persistance locale pour conserver la vue active après rechargement)
+            this.state.selectedDate = res.weekStart;
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem('learning_os_selected_date', res.weekStart);
+                }
+            } catch (_) { }
             if (this.state.userProfile) {
                 const isTdGroup = /^(?:groupe\s*\d+|g\d+)$/i.test(preview.group);
                 if (isTdGroup) {
@@ -931,6 +1078,139 @@ export class App {
         }
 
         return result;
+    }
+
+    /**
+     * Planifie une journée ou plage horaire de révisions sur une matière précise avec la méthode adaptée et des pauses incluses.
+     */
+    async scheduleFocusedRevisionDay(intentParams = {}) {
+        let subjects = (this.state && Array.isArray(this.state.academicSubjects) && this.state.academicSubjects.length > 0)
+            ? this.state.academicSubjects
+            : await this.academicEngine.getSubjects();
+
+        const phrase = String(intentParams.subjectPhrase || intentParams.subjectName || '').trim();
+        let matchedSubject = null;
+
+        if (intentParams.subjectId && Array.isArray(subjects)) {
+            matchedSubject = subjects.find(s => s && s.id === intentParams.subjectId) || null;
+        }
+        if (!matchedSubject && phrase && Array.isArray(subjects) && subjects.length > 0) {
+            const semId = this.state?.userProfile?.currentSemesterId || 'sem_s3_26';
+            const matcher = new SubjectMatcher(subjects, { semesterId: semId });
+            const hit = matcher.match(phrase);
+            if (hit && hit.subjectId) {
+                matchedSubject = subjects.find(s => s.id === hit.subjectId) || null;
+            }
+            if (!matchedSubject) {
+                const normPhrase = phrase.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                matchedSubject = subjects.find(s => {
+                    const n = String(s.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    return n.includes(normPhrase) || normPhrase.split(/\s+/).some(w => w.length >= 4 && n.includes(w));
+                }) || null;
+            }
+        }
+
+        const result = await this.studyMethodPlanner.scheduleFocusedRevisionDay({
+            subject: matchedSubject,
+            subjectId: matchedSubject ? matchedSubject.id : (intentParams.subjectId || null),
+            subjectName: (matchedSubject && matchedSubject.name) || phrase || 'Révision ciblée',
+            dateStr: intentParams.date || this._todayStr(),
+            startTime: intentParams.startTime || null,
+            endTime: intentParams.endTime || null,
+            includeBreaks: intentParams.includeBreaks !== false
+        });
+
+        this.state.lastFocusedMethodRequest = {
+            subjectId: result.subjectId,
+            subjectName: result.subjectName,
+            subjectPhrase: phrase || result.subjectName,
+            date: result.dateStr,
+            startTime: intentParams.startTime || null,
+            endTime: intentParams.endTime || null,
+            includeBreaks: intentParams.includeBreaks !== false
+        };
+
+        if (result.scheduled && result.scheduled.length > 0 && this.notificationService) {
+            await this.notificationService.scheduleWeekReminders(result.scheduled, 10);
+        }
+
+        if (this.state && this.state.calendarData) {
+            this.state.calendarData.events = await this.planningEngine.getEvents();
+        }
+        this.state.todayEvents = await this.planningEngine.getEventsForDate(this._todayStr());
+
+        if (this.quickCompanion && this.quickCompanion.root && typeof document !== 'undefined') {
+            try { await this.quickCompanion.refresh(); } catch (_) { }
+        }
+        if (this.router && (this.router.currentView === 'planning' || this.router.currentView === 'desktop')) {
+            await this.renderView(this.router.currentView, { refresh: false });
+        }
+
+        return result;
+    }
+
+    /**
+     * Supprime réellement les blocs générés autour de l'emploi du temps (Programme 3h, révisions auto, pauses)
+     * sur la journée ou la semaine, en conservant intacts tous les cours et examens.
+     */
+    async clearProgramsAroundTimetable({ scope = 'week', todayStr = this._todayStr() } = {}) {
+        const monday = CourseRevisionScheduler.mondayOf(todayStr);
+        const sunday = addDaysStr(monday, 6);
+        const inScope = (dateStr) => {
+            if (!dateStr) return false;
+            return scope === 'today' ? dateStr === todayStr : (dateStr >= monday && dateStr <= sunday);
+        };
+        const isCourseOrLocked = (ev) => {
+            const t = String(ev.type || '').toLowerCase();
+            return ev.lockStatus === 'locked'
+                || ev.source === 'school_schedule'
+                || ['course', 'cours', 'class', 'classe', 'cm', 'td', 'tp', 'exam', 'examen', 'cc'].includes(t);
+        };
+        const isGeneratedPeripheral = (ev) => {
+            return ev.source === 'program_180'
+                || ev.source === 'course_revision'
+                || ev.source === 'focused_method_day';
+        };
+
+        const allEvents = await this.planningEngine.getEvents();
+        let removedCount = 0;
+        let keptCoursesCount = 0;
+        const remaining = [];
+
+        for (const ev of allEvents) {
+            if (!ev) continue;
+            if (inScope(ev.date)) {
+                if (isCourseOrLocked(ev)) {
+                    keptCoursesCount += 1;
+                    remaining.push(ev);
+                    continue;
+                }
+                if (isGeneratedPeripheral(ev) || ev.lockStatus === 'flexible') {
+                    removedCount += 1;
+                    continue;
+                }
+            }
+            remaining.push(ev);
+        }
+
+        if (removedCount > 0) {
+            await this.storage.saveData('events', remaining);
+        }
+
+        if (this.state && this.state.calendarData) {
+            this.state.calendarData.events = remaining;
+        }
+        this.state.todayEvents = await this.planningEngine.getEventsForDate(this._todayStr());
+        await this.refreshUserStats();
+
+        if (this.quickCompanion && this.quickCompanion.root && typeof document !== 'undefined') {
+            try { await this.quickCompanion.refresh(); } catch (_) { }
+        }
+        if (this.router && (this.router.currentView === 'planning' || this.router.currentView === 'desktop')) {
+            await this.renderView(this.router.currentView, { refresh: false });
+        }
+
+        return { removedCount, keptCoursesCount, scope, monday, sunday };
     }
 
     /**
@@ -1894,8 +2174,22 @@ export class App {
     async refreshUserStats() {
         const dToday = new Date();
         const localDate = this.getPedagogicalDate(dToday);
-        // Semaine affichée après un import du dimanche : on revient à la semaine courante une fois celle-ci passée
-        if (this.state.selectedDate && this.state.selectedDate < TimetableImportEngine.mondayOf(dToday)) this.state.selectedDate = null;
+        const currentMonday = TimetableImportEngine.mondayOf(dToday);
+
+        // Restaurer la semaine sélectionnée si mémorisée localement et encore valide (semaine courante ou future)
+        if (!this.state.selectedDate && typeof localStorage !== 'undefined') {
+            const savedDate = localStorage.getItem('learning_os_selected_date');
+            if (savedDate && savedDate >= currentMonday) {
+                this.state.selectedDate = savedDate;
+            }
+        }
+        // Semaine affichée après un import : on revient naturellement à la semaine courante une fois la semaine passée
+        if (this.state.selectedDate && this.state.selectedDate < currentMonday) {
+            this.state.selectedDate = null;
+            try {
+                if (typeof localStorage !== 'undefined') localStorage.removeItem('learning_os_selected_date');
+            } catch (_) { }
+        }
 
         await this.refreshDailyPlan(localDate);
         this.state.dailyStats = await this.studyRecordEngine.getDailyStats(localDate);
@@ -2469,6 +2763,16 @@ export class App {
      * @param {Object} options - { refresh: false } pour un simple réaffichage (ex: chat pendant l'envoi)
      */
     async renderView(viewName, options = {}) {
+        if (typeof document !== 'undefined') {
+            ['academic-documents-modal', 'user-profile-modal', 'life-book-editor-modal', 'academic-modal'].forEach(mid => {
+                const m = document.getElementById(mid);
+                if (m) {
+                    m.hidden = true;
+                    if (m.classList) m.classList.add('hidden');
+                    if (m.style) m.style.display = 'none';
+                }
+            });
+        }
         if (this.presenceEngine) {
             await this.presenceEngine.logScreenView(viewName);
         }
@@ -2515,7 +2819,12 @@ export class App {
             }
         }
 
-        await this.router.render(viewName, this.state);
+        if (typeof document !== 'undefined') {
+            await this.router.render(viewName, this.state);
+        }
+        if (this.quickCompanion && this.quickCompanion.root && typeof document !== 'undefined') {
+            try { await this.quickCompanion.refresh(); } catch (_) { }
+        }
     }
 
     async startFocusSession(eventOrSession) {
@@ -2721,6 +3030,185 @@ export class App {
         }
     }
 
+    /**
+     * Liste unifiée et chronologique des tâches/blocs du jour pour le compagnon rapide V1.
+     */
+    async getQuickCompanionItems(dateStr = this.getPedagogicalDate()) {
+        const history = (await this.storage.loadData('study_history')) || [];
+        const completedIds = new Set(history.filter(r => r && r.date === dateStr).map(r => r.sessionId));
+        const quickChecked = (await this.storage.loadData('quick_checked_events')) || [];
+        const checkedAgendaIds = new Set(quickChecked.filter(c => c && c.date === dateStr).map(c => c.id));
+
+        const events = (await this.planningEngine.getEvents()) || [];
+        const passiveTypes = ['course', 'cours', 'class', 'classe', 'cm', 'td', 'tp', 'lecture', 'lesson', 'tutorial', 'exam', 'examen', 'cc'];
+        const items = [];
+        const linkedTaskIds = new Set();
+
+        for (const ev of events) {
+            if (!ev || ev.date !== dateStr) continue;
+            if (ev.personalTaskId) linkedTaskIds.add(ev.personalTaskId);
+            const evType = String(ev.type || '').toLowerCase();
+            const isBreak = evType === 'break' || evType === 'pause';
+            const isAgenda = !isBreak && (passiveTypes.includes(evType) || ev.source === 'school_schedule');
+            let duration = 0;
+            if (ev.startTime && ev.endTime) {
+                duration = timeToMinutes(ev.endTime) - timeToMinutes(ev.startTime);
+            }
+            if (!(duration > 0)) duration = ev.targetDuration || ev.duration || 25;
+
+            let endTime = ev.endTime || null;
+            if (!endTime && ev.startTime && duration > 0) {
+                endTime = minutesToTime(timeToMinutes(ev.startTime) + duration);
+            }
+
+            items.push({
+                id: ev.id,
+                kind: isBreak ? 'break' : (isAgenda ? 'agenda' : 'session'),
+                title: ev.title || ev.type || 'Séance',
+                startTime: ev.startTime || null,
+                endTime,
+                duration,
+                subjectId: ev.subjectId || null,
+                projectId: ev.projectId || null,
+                personalTaskId: ev.personalTaskId || null,
+                resourceLink: ev.resourceLink || null,
+                notes: ev.notes || null,
+                priority: ev.priority || 'medium',
+                completed: (isAgenda || isBreak) ? checkedAgendaIds.has(ev.id) : completedIds.has(ev.id)
+            });
+        }
+
+        if (this.projectEngine && typeof this.projectEngine.getPersonalTasks === 'function') {
+            const pTasks = (await this.projectEngine.getPersonalTasks()) || [];
+            for (const t of pTasks) {
+                if (!t || linkedTaskIds.has(t.id)) continue;
+                const dueToday = t.dueDate === dateStr;
+                const fromQuick = t.source === 'quick_companion' && (!t.dueDate || t.dueDate === dateStr);
+                if (!dueToday && !fromQuick) continue;
+                items.push({
+                    id: t.id,
+                    kind: 'personal_task',
+                    title: t.title || 'Tâche personnelle',
+                    startTime: null,
+                    endTime: null,
+                    duration: t.estimatedMinutes || 25,
+                    priority: t.priority || 'medium',
+                    completed: t.status === 'faite'
+                });
+            }
+        }
+
+        const habits = (this.state && this.state.dailyPlan && Array.isArray(this.state.dailyPlan.habits))
+            ? this.state.dailyPlan.habits
+            : [];
+        for (const h of habits) {
+            if (!h || items.some(i => i.id === h.id)) continue;
+            items.push({
+                id: h.id,
+                kind: 'habit',
+                title: h.title || 'Habitude',
+                skillId: h.skillId || null,
+                startTime: null,
+                endTime: null,
+                duration: h.minTime || 15,
+                priority: 'medium',
+                completed: completedIds.has(h.id)
+            });
+        }
+
+        const orderWeight = { agenda: 0, session: 1, personal_task: 2, habit: 3 };
+        items.sort((a, b) => {
+            if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
+            if (a.startTime) return -1;
+            if (b.startTime) return 1;
+            return (orderWeight[a.kind] || 9) - (orderWeight[b.kind] || 9);
+        });
+
+        return items;
+    }
+
+    /**
+     * Coche ou décoche un élément du compagnon rapide V1 (avec persistance immédiate).
+     */
+    async toggleQuickCompanionItem(item, { completed = null, actualDuration = null, dateStr = this.getPedagogicalDate() } = {}) {
+        if (!item) return null;
+        const targetDone = completed === null ? !item.completed : Boolean(completed);
+
+        if (item.kind === 'session' || item.kind === 'habit') {
+            if (targetDone) {
+                const pseudo = {
+                    id: item.id,
+                    title: item.title,
+                    startTime: item.startTime || null,
+                    subjectId: item.subjectId || null,
+                    projectId: item.projectId || null,
+                    skillId: item.skillId || item.subjectId || item.projectId || null,
+                    priority: item.priority === 'high' ? 'Haute' : 'Normale',
+                    expectedDuration: item.duration || 25
+                };
+                await this.studyRecordEngine.completeSession(pseudo, {
+                    status: 'completed',
+                    actualDuration: actualDuration || item.duration || 25,
+                    quality: 4
+                }, dateStr);
+            } else {
+                await this.studyRecordEngine.uncompleteSession(item.id, dateStr);
+            }
+            if (item.personalTaskId && this.projectEngine) {
+                const tasks = await this.projectEngine.getPersonalTasks();
+                const found = tasks.find(t => t.id === item.personalTaskId);
+                if (found) {
+                    await this.projectEngine.savePersonalTask({ ...found, status: targetDone ? 'faite' : 'a_faire' });
+                }
+            }
+        } else if (item.kind === 'agenda' || item.kind === 'break') {
+            const list = (await this.storage.loadData('quick_checked_events')) || [];
+            const filtered = list.filter(c => !(c && c.id === item.id && c.date === dateStr));
+            if (targetDone) {
+                filtered.push({ id: item.id, date: dateStr, checkedAt: new Date().toISOString() });
+            }
+            await this.storage.saveData('quick_checked_events', filtered);
+        } else if (item.kind === 'personal_task' && this.projectEngine) {
+            const tasks = await this.projectEngine.getPersonalTasks();
+            const found = tasks.find(t => t.id === item.id);
+            if (found) {
+                await this.projectEngine.savePersonalTask({ ...found, status: targetDone ? 'faite' : 'a_faire' });
+            }
+        }
+
+        await this.refreshUserStats();
+        return { completed: targetDone, id: item.id };
+    }
+
+    /**
+     * Ajoute rapidement une tâche pour aujourd'hui depuis le compagnon V1.
+     */
+    async addQuickCompanionTask({ title, startTime = null, duration = 25, dateStr = this.getPedagogicalDate() } = {}) {
+        const cleanTitle = String(title || '').trim();
+        if (!cleanTitle) throw new Error("Le titre de la tâche est requis.");
+        const mins = Math.max(5, Math.min(240, parseInt(duration, 10) || 25));
+        const cleanStart = startTime && /^\d{1,2}:\d{2}$/.test(startTime.trim()) ? startTime.trim().padStart(5, '0') : null;
+        const endTime = cleanStart ? minutesToTime(timeToMinutes(cleanStart) + mins) : null;
+
+        const ev = new Event({
+            id: `ev_qc_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            title: cleanTitle,
+            type: 'personal',
+            date: dateStr,
+            startTime: cleanStart,
+            endTime,
+            targetDuration: mins,
+            duration: mins,
+            priority: 'medium',
+            lockStatus: 'flexible',
+            source: 'quick_companion'
+        });
+
+        await this.planningEngine.saveEvent(ev);
+        await this.refreshUserStats();
+        return ev;
+    }
+
     async saveProgram(programData) {
         await this.scheduler.saveFullProgram(programData);
         await this.refreshUserStats();
@@ -2768,63 +3256,127 @@ export class App {
             return;
         }
 
+        const nowObjForCmd = this.getPedagogicalDateObject();
+        const clearReq = parseClearAroundTimetableIntent(text, nowObjForCmd);
+        const focusedReqEarly = !clearReq ? parseFocusedRevisionDayIntent(text, nowObjForCmd) : null;
+        const timeOnlyEarly = (!clearReq && !focusedReqEarly) ? parseFocusedTimeOnly(text) : null;
+        const focusedContextEarly = (focusedReqEarly || timeOnlyEarly) ? await this._hasFocusedMethodContext() : null;
+        const isDirectScheduleAction = Boolean(clearReq || focusedReqEarly || (timeOnlyEarly && focusedContextEarly));
+        const isPlanningCmd = Boolean(
+            isDirectScheduleAction
+            || parseCourseRevisionIntent(text)
+            || parseDailyProgramIntent(text)
+        );
+
         // Boucle académique par règles : note demandée par le coach, annonce d'examen, note donnée spontanément
-        try {
-            if (this.academicEngine && typeof this.academicEngine.getAssessments === 'function' && await this._handleAcademicChat(text)) {
+        if (!isDirectScheduleAction) {
+            try {
+                if (this.academicEngine && typeof this.academicEngine.getAssessments === 'function' && await this._handleAcademicChat(text)) {
+                    this.renderView('chat', { refresh: false });
+                    return;
+                }
+            } catch (e) {
+                console.error(e);
+                await this.chatHistoryEngine.saveMessage({
+                    role: 'assistant',
+                    content: "Je n'ai pas pu traiter ce message : " + e.message,
+                    conversationId: 'default',
+                    metadata: { error: true }
+                });
                 this.renderView('chat', { refresh: false });
                 return;
             }
-        } catch (e) {
-            console.error(e);
-            await this.chatHistoryEngine.saveMessage({
-                role: 'assistant',
-                content: "Je n'ai pas pu traiter ce message : " + e.message,
-                conversationId: 'default',
-                metadata: { error: true }
-            });
-            this.renderView('chat', { refresh: false });
-            return;
         }
 
         // Dialogue de check-in conversationnel pas-à-pas (humeur -> énergie -> motivation)
-        try {
-            if (await this._handleCheckInChat(text)) {
+        if (!isPlanningCmd) {
+            try {
+                if (await this._handleCheckInChat(text)) {
+                    this.renderView('chat', { refresh: false });
+                    return;
+                }
+            } catch (e) {
+                console.error(e);
+                await this.chatHistoryEngine.saveMessage({
+                    role: 'assistant',
+                    content: "Erreur lors du bilan : " + e.message,
+                    conversationId: 'default',
+                    metadata: { error: true }
+                });
                 this.renderView('chat', { refresh: false });
                 return;
             }
-        } catch (e) {
-            console.error(e);
-            await this.chatHistoryEngine.saveMessage({
-                role: 'assistant',
-                content: "Erreur lors du bilan : " + e.message,
-                conversationId: 'default',
-                metadata: { error: true }
-            });
-            this.renderView('chat', { refresh: false });
-            return;
-        }
 
-        // Dialogue Coach pour les Langues (une question à la fois : niveau -> objectif -> temps disponible)
-        try {
-            if (await this._handleLanguageChat(text)) {
+            // Dialogue Coach pour les Langues (une question à la fois : niveau -> objectif -> temps disponible)
+            try {
+                if (await this._handleLanguageChat(text)) {
+                    this.renderView('chat', { refresh: false });
+                    return;
+                }
+            } catch (e) {
+                console.error(e);
+                await this.chatHistoryEngine.saveMessage({
+                    role: 'assistant',
+                    content: "Erreur lors du suivi de langue : " + e.message,
+                    conversationId: 'default',
+                    metadata: { error: true }
+                });
                 this.renderView('chat', { refresh: false });
                 return;
             }
-        } catch (e) {
-            console.error(e);
-            await this.chatHistoryEngine.saveMessage({
-                role: 'assistant',
-                content: "Erreur lors du suivi de langue : " + e.message,
-                conversationId: 'default',
-                metadata: { error: true }
-            });
-            this.renderView('chat', { refresh: false });
-            return;
         }
 
         try {
+            // 0. Actions planning directes (nettoyage autour de l'EDT ou révision ciblée par blocs)
+            let focusedMethodPlan = null;
+            let clearedScheduleResult = null;
+            const nowObj = this.getPedagogicalDateObject();
+
+            if (clearReq) {
+                try {
+                    clearedScheduleResult = await this.clearProgramsAroundTimetable({
+                        scope: clearReq.scope,
+                        todayStr: clearReq.date
+                    });
+                } catch (e) {
+                    AppLogger.error("Erreur nettoyage planning autour EDT: " + e.message);
+                }
+            }
+
+            const focusedReq = !clearedScheduleResult ? parseFocusedRevisionDayIntent(text, nowObj) : null;
+            if (focusedReq) {
+                try {
+                    focusedMethodPlan = await this.scheduleFocusedRevisionDay(focusedReq);
+                } catch (e) {
+                    AppLogger.error("Erreur planification ciblée dans le chat: " + e.message);
+                }
+            } else if (!clearedScheduleResult) {
+                const timeFollowUp = parseFocusedTimeOnly(text);
+                let prevReq = this.state && this.state.lastFocusedMethodRequest;
+                if (!prevReq && timeFollowUp && this.chatHistoryEngine && typeof this.chatHistoryEngine.getRecentMessages === 'function') {
+                    try {
+                        const recMsgs = await this.chatHistoryEngine.getRecentMessages('default', 6);
+                        for (let idx = recMsgs.length - 2; idx >= 0; idx--) {
+                            const prevParsed = parseFocusedRevisionDayIntent(recMsgs[idx]?.content || '', nowObj);
+                            if (prevParsed) { prevReq = prevParsed; break; }
+                        }
+                    } catch (_) { }
+                }
+                if (timeFollowUp && prevReq) {
+                    try {
+                        focusedMethodPlan = await this.scheduleFocusedRevisionDay({
+                            ...prevReq,
+                            startTime: timeFollowUp.startTime || prevReq.startTime || null,
+                            endTime: timeFollowUp.endTime || prevReq.endTime || null
+                        });
+                    } catch (e) {
+                        AppLogger.error("Erreur ajustement horaire planification ciblée: " + e.message);
+                    }
+                }
+            }
+
             // Planification automatique des révisions de cours si demandée
-            if (parseCourseRevisionIntent(text)) {
+            if (!clearedScheduleResult && !focusedMethodPlan && parseCourseRevisionIntent(text)) {
                 try {
                     await this.scheduleWeeklyCourseRevisions();
                 } catch (e) {
@@ -2833,7 +3385,7 @@ export class App {
             }
 
             // Planification automatique du Programme 3h si demandée
-            if (parseDailyProgramIntent(text)) {
+            if (!clearedScheduleResult && !focusedMethodPlan && parseDailyProgramIntent(text)) {
                 try {
                     await this.scheduleDailyProgram180();
                 } catch (e) {
@@ -2847,7 +3399,7 @@ export class App {
                 const recent = await this.chatHistoryEngine.getRecentMessages('default', 11);
                 chatHistory = recent.slice(0, -1).map(m => ({ role: m.role, content: m.content })); // sans le message courant
             }
-            const coachContextData = await this.buildCoachContext({ useLLM: true, chatHistory });
+            const coachContextData = await this.buildCoachContext({ useLLM: true, chatHistory, focusedMethodPlan, clearedScheduleResult });
             const recommendations = await this.coachEngine.getInsights(coachContextData, text);
 
             // Mise en cache du conseil LLM (réaffiché au rafraîchissement sans nouvel appel)
@@ -2908,7 +3460,7 @@ export class App {
             const pendingCheckIn = await this.storage.loadData('pending_checkin_conv');
             const todayStr = this._todayStr();
             const wasExamOrUrgent = /\b(examen|examens|partiel|partiels|mati[èe]re|cours|r[eé]vis|poo|uml|structures? de donn|alors que|rien fait|arr[êe]te|stop)\b|\?/i.test(text);
-            if (!wasExamOrUrgent && pendingCheckIn && pendingCheckIn.date === todayStr && pendingCheckIn.postponedDate !== todayStr) {
+            if (!isPlanningCmd && !wasExamOrUrgent && pendingCheckIn && pendingCheckIn.date === todayStr && pendingCheckIn.postponedDate !== todayStr) {
                 const alreadyReminded = pendingCheckIn.lastRemindedDate === todayStr && pendingCheckIn.lastRemindedStep === pendingCheckIn.step;
                 if (!alreadyReminded) {
                     pendingCheckIn.lastRemindedDate = todayStr;
@@ -3056,6 +3608,21 @@ export class App {
      * 3. Motivation (après reformulation de l'énergie)
      * Si l'une des valeurs n'est pas comprise, la redemande sans enregistrer de fausse donnée par défaut.
      */
+    async _hasFocusedMethodContext() {
+        if (this.state && this.state.lastFocusedMethodRequest) return this.state.lastFocusedMethodRequest;
+        if (this.chatHistoryEngine && typeof this.chatHistoryEngine.getRecentMessages === 'function') {
+            try {
+                const nowObj = this.getPedagogicalDateObject();
+                const recMsgs = await this.chatHistoryEngine.getRecentMessages('default', 6);
+                for (let idx = recMsgs.length - 1; idx >= 0; idx--) {
+                    const prevParsed = parseFocusedRevisionDayIntent(recMsgs[idx]?.content || '', nowObj);
+                    if (prevParsed) return prevParsed;
+                }
+            } catch (_) { }
+        }
+        return null;
+    }
+
     async _handleCheckInChat(text) {
         if (!text) return false;
         const trimmed = text.trim();
@@ -3124,31 +3691,36 @@ export class App {
             }
         }
 
-        // 3.5. Interruption si l'étudiante aborde un sujet urgent (annonce d'examens, question, objection)
+        // 3.5. Interruption si l'étudiante aborde un autre sujet (planning, suppression, devoirs, question, objection)
         const isExamListOrAnnouncement = /\b(j['’]ai\s+(des\s+)?examens?|mes\s+examens?|examens?\s*:|planning\s+d['’]examens?)\b/i.test(trimmed);
-        const isObjectionOrFrustration = /\b(alors que|j['’]ai rien fait|rien fait|arr[êe]te|stop|tais-toi|laisse tomber|marre|n'importe quoi)\b/i.test(trimmed);
+        const isObjectionOrFrustration = /\b(alors que|j['’]ai rien fait|rien fait|arr[êe]te|stop|tais-toi|laisse tomber|marre|n'importe quoi|invente)\b/i.test(trimmed);
         const isQuestion = /\?|\b(pourquoi|comment|qu['’]est-ce|quand\s+est)\b/i.test(trimmed);
+        const isOffTopicDirective = /\b(supprim\w*|effac\w*|enlev\w*|retir\w*|programm\w*|emploi\w*\s+du\s+temps|emploie|planning|devoirs?|cours|r[eé]vis\w*|importer|apprendre)\b/i.test(trimmed)
+            && !/\b(humeur|moral|[ée]nergie|fatigue|fatigu[ée]|motiv[ée]|motivation|morose|triste|content|flemme|en\s+forme)\b/i.test(trimmed);
 
-        if (isExamListOrAnnouncement || isObjectionOrFrustration || isQuestion) {
-            // Ne pas bloquer l'étudiante dans le tunnel mood->energy->motivation :
-            // On suspend le check-in pour aujourd'hui et on laisse le coach / le moteur académique traiter sa demande réelle
+        if (isObjectionOrFrustration) {
             pending.postponedDate = today;
             await this.storage.saveData('pending_checkin_conv', pending);
+            return false;
+        }
+        if (isExamListOrAnnouncement || isQuestion || isOffTopicDirective) {
+            // Ne pas inventer de check-in sur un message hors-sujet : on laisse le Coach traiter la demande réelle
             return false;
         }
 
         // 4. Étape 1 : Humeur
         if (pending.step === 'mood') {
             let parsedMood = this._parseMoodRule(trimmed);
-            if (!parsedMood && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 4) {
+            if (!parsedMood && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 3) {
                 try {
-                    const evalPrompt = `Analyse l'humeur exprimée par l'étudiant dans cette phrase : "${trimmed}".
-Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
-(high = bonne humeur/optimiste/enthousiaste, medium = moyen/mitigé/normal/neutre, low = stressé/angoissé/fatigué/démotivé/inquiet/morose/mauvais)`;
-                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toLowerCase();
-                    if (/high|bonne/i.test(rawEval)) parsedMood = 'high';
-                    else if (/low|basse|morose/i.test(rawEval)) parsedMood = 'low';
-                    else if (/medium|moyen/i.test(rawEval)) parsedMood = 'medium';
+                    const evalPrompt = `Détermine si l'étudiant exprime son humeur actuelle dans cette phrase : "${trimmed}".
+Si la phrase parle d'autre chose (planning, emploi du temps, suppression, devoirs, cours, demande d'action) ou n'exprime PAS clairement une humeur, réponds UNIQUEMENT: NONE.
+Sinon, réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
+(high = bonne humeur/optimiste/enthousiaste, medium = moyen/mitigé/normal/neutre, low = stressé/angoissé/triste/morose/mauvais)`;
+                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toUpperCase();
+                    if (/^HIGH$/.test(rawEval)) parsedMood = 'high';
+                    else if (/^LOW$/.test(rawEval)) parsedMood = 'low';
+                    else if (/^MEDIUM$/.test(rawEval)) parsedMood = 'medium';
                 } catch (_) { }
             }
             if (!parsedMood) {
@@ -3158,39 +3730,13 @@ Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
             pending.step = 'energy';
             await this.storage.saveData('pending_checkin_conv', pending);
 
-            let moodText = "";
-            const hasExtraContext = trimmed.length > 15 || trimmed.split(/\s+/).length > 2;
-            if (hasExtraContext && this.coachEngine && this.coachEngine.llmProvider) {
-                try {
-                    const prompt = `Tu es le Coach d'un étudiant. Tu viens de lui demander son humeur du jour.
-L'étudiant te répond avec ses propres mots : "${trimmed}".
-Son humeur générale est ${parsedMood === 'high' ? 'bonne' : (parsedMood === 'low' ? 'morose/basse' : 'moyenne')}.
-RÈGLES D'HONNÊTETÉ ET DE RIGUEUR (CRITIQUE) :
-- Reste factuel, sobre et rigoureux.
-- N'invente JAMAIS d'accomplissements fictifs (ne dis JAMAIS que le plus dur est fait ou qu'il a bien travaillé s'il est en retard ou n'a rien fait).
-- Zéro flatterie creuse, zéro psychologisation déplacée.
-Réponds-lui en 2 courtes phrases sobres :
-1. Une phrase lucide et pertinente qui accuse réception de ce qu'il vient d'exprimer.
-2. Puis enchaîne sur l'énergie : "Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?"`;
-                    const res = await this.coachEngine.llmProvider.generate(prompt);
-                    if (res && res.trim()) {
-                        moodText = res.trim();
-                        if (!/énergie|energie/i.test(moodText)) {
-                            moodText += " Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?";
-                        }
-                    }
-                } catch (_) { }
-            }
-
-            if (!moodText) {
-                const moodReformulations = {
-                    high: "Super, content d'apprendre que tu es de bonne humeur !",
-                    medium: "D'accord, une humeur posée et tranquille.",
-                    low: "Je comprends, prends soin de toi aujourd'hui."
-                };
-                const reform = moodReformulations[parsedMood] || "C'est bien noté pour ton humeur.";
-                moodText = `${reform} Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?`;
-            }
+            const moodReformulations = {
+                high: "Super, content d'apprendre que tu es de bonne humeur !",
+                medium: "D'accord, une humeur moyenne et posée.",
+                low: "C'est bien noté pour ton humeur."
+            };
+            const reform = moodReformulations[parsedMood] || "C'est bien noté pour ton humeur.";
+            const moodText = `${reform} Et côté énergie, comment te sens-tu (haute, moyenne, basse) ?`;
 
             await this._sayCoach(moodText, {
                 intent: null,
@@ -3203,15 +3749,16 @@ Réponds-lui en 2 courtes phrases sobres :
         // 5. Étape 2 : Énergie
         if (pending.step === 'energy') {
             let parsedEnergy = this._parseEnergyRule(trimmed);
-            if (!parsedEnergy && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 4) {
+            if (!parsedEnergy && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 3) {
                 try {
-                    const evalPrompt = `Analyse le niveau d'énergie physique ou mentale de l'étudiant dans cette phrase : "${trimmed}".
-Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
-(high = plein d'énergie/en forme/boosté, medium = énergie normale/stable/moyenne, low = fatigué/épuisé/faible/à plat)`;
-                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toLowerCase();
-                    if (/high|haute/i.test(rawEval)) parsedEnergy = 'high';
-                    else if (/low|basse/i.test(rawEval)) parsedEnergy = 'low';
-                    else if (/medium|moyen/i.test(rawEval)) parsedEnergy = 'medium';
+                    const evalPrompt = `Détermine si l'étudiant exprime son niveau d'énergie dans cette phrase : "${trimmed}".
+Si la phrase parle d'autre chose (planning, emploi du temps, suppression, devoirs, cours, demande d'action) ou n'exprime PAS clairement un niveau d'énergie, réponds UNIQUEMENT: NONE.
+Sinon, réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
+(high = plein d'énergie/en forme, medium = énergie normale/moyenne, low = fatigué/épuisé/faible/à plat)`;
+                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toUpperCase();
+                    if (/^HIGH$/.test(rawEval)) parsedEnergy = 'high';
+                    else if (/^LOW$/.test(rawEval)) parsedEnergy = 'low';
+                    else if (/^MEDIUM$/.test(rawEval)) parsedEnergy = 'medium';
                 } catch (_) { }
             }
             if (!parsedEnergy) {
@@ -3221,39 +3768,13 @@ Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
             pending.step = 'motivation';
             await this.storage.saveData('pending_checkin_conv', pending);
 
-            let energyText = "";
-            const hasExtraContext = trimmed.length > 15 || trimmed.split(/\s+/).length > 2;
-            if (hasExtraContext && this.coachEngine && this.coachEngine.llmProvider) {
-                try {
-                    const prompt = `Tu es le Coach d'un étudiant. Tu viens de lui demander son niveau d'énergie.
-L'étudiant te répond avec ses propres mots : "${trimmed}".
-Son énergie est ${parsedEnergy === 'high' ? 'haute' : (parsedEnergy === 'low' ? 'basse' : 'moyenne')}.
-RÈGLES D'HONNÊTETÉ ET DE RIGUEUR (CRITIQUE) :
-- Reste factuel, direct et lucide.
-- Pas de fausses excuses, pas de psychologisation condescendante.
-- Reconnais son état avec sérieux sans dramatiser ni flatter.
-Réponds-lui en 2 courtes phrases sobres :
-1. Une phrase concise et directe qui prend acte de sa réponse.
-2. Puis enchaîne sur la motivation : "Pour terminer, quelle est ta motivation pour travailler aujourd'hui (forte, moyenne, faible) ?"`;
-                    const res = await this.coachEngine.llmProvider.generate(prompt);
-                    if (res && res.trim()) {
-                        energyText = res.trim();
-                        if (!/motivation/i.test(energyText)) {
-                            energyText += " Pour terminer, quelle est ta motivation pour travailler aujourd'hui (forte, moyenne, faible) ?";
-                        }
-                    }
-                } catch (_) { }
-            }
-
-            if (!energyText) {
-                const energyReformulations = {
-                    high: "Plein d'énergie, c'est idéal pour avancer !",
-                    medium: "Énergie moyenne, c'est stable pour travailler à ton rythme.",
-                    low: "Énergie basse, pense à ménager tes efforts."
-                };
-                const reform = energyReformulations[parsedEnergy] || "C'est bien noté pour ton énergie.";
-                energyText = `${reform} Pour terminer, quelle est ta motivation pour travailler aujourd'hui (forte, moyenne, faible) ?`;
-            }
+            const energyReformulations = {
+                high: "Plein d'énergie, c'est noté !",
+                medium: "Énergie moyenne, c'est noté.",
+                low: "Énergie basse, c'est noté."
+            };
+            const reform = energyReformulations[parsedEnergy] || "C'est bien noté pour ton énergie.";
+            const energyText = `${reform} Pour terminer, quelle est ta motivation pour travailler aujourd'hui (forte, moyenne, faible) ?`;
 
             await this._sayCoach(energyText, {
                 intent: null,
@@ -3266,15 +3787,16 @@ Réponds-lui en 2 courtes phrases sobres :
         // 6. Étape 3 : Motivation & Enregistrement du Check-in authentique
         if (pending.step === 'motivation') {
             let parsedMotivation = this._parseMotivationRule(trimmed);
-            if (!parsedMotivation && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 4) {
+            if (!parsedMotivation && this.coachEngine && this.coachEngine.llmProvider && trimmed.length >= 3) {
                 try {
-                    const evalPrompt = `Analyse le niveau de motivation pour réviser ou travailler exprimé par l'étudiant dans cette phrase : "${trimmed}".
-Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
-(high = motivé/déterminé/à fond/envie de réussir, medium = motivation moyenne/correcte/ça va, low = flemme/démotivé/pas envie/difficile)`;
-                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toLowerCase();
-                    if (/high|forte|haute/i.test(rawEval)) parsedMotivation = 'high';
-                    else if (/low|faible|basse/i.test(rawEval)) parsedMotivation = 'low';
-                    else if (/medium|moyen/i.test(rawEval)) parsedMotivation = 'medium';
+                    const evalPrompt = `Détermine si l'étudiant exprime son niveau de motivation dans cette phrase : "${trimmed}".
+Si la phrase parle d'autre chose (planning, emploi du temps, suppression, devoirs, cours, demande d'action) ou n'exprime PAS clairement une motivation, réponds UNIQUEMENT: NONE.
+Sinon, réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
+(high = motivé/déterminé/à fond, medium = motivation moyenne/correcte, low = flemme/démotivé/pas envie)`;
+                    const rawEval = (await this.coachEngine.llmProvider.generate(evalPrompt)).trim().toUpperCase();
+                    if (/^HIGH$/.test(rawEval)) parsedMotivation = 'high';
+                    else if (/^LOW$/.test(rawEval)) parsedMotivation = 'low';
+                    else if (/^MEDIUM$/.test(rawEval)) parsedMotivation = 'medium';
                 } catch (_) { }
             }
             if (!parsedMotivation) {
@@ -3307,26 +3829,7 @@ Réponds UNIQUEMENT par un seul mot parmi: high, medium, low.
             const lE = labels[checkInData.energy]?.energy || checkInData.energy;
             const lMo = labels[checkInData.motivation]?.motivation || checkInData.motivation;
 
-            let recapText = "";
-            const hasExtraContext = trimmed.length > 15 || trimmed.split(/\s+/).length > 2;
-            if (hasExtraContext && this.coachEngine && this.coachEngine.llmProvider) {
-                try {
-                    const prompt = `Tu es le Coach d'un étudiant. Tu viens de terminer son bilan du jour (humeur: ${lM}, énergie: ${lE}, motivation: ${lMo}).
-L'étudiant vient de te dire pour sa motivation : "${trimmed}".
-Fais-lui une réponse courte (2-3 phrases max) très encourageante et personnalisée qui conclut chaleureusement son bilan du jour en récapitulant : humeur ${lM}, énergie ${lE}, motivation ${lMo}.`;
-                    const res = await this.coachEngine.llmProvider.generate(prompt);
-                    if (res && res.trim()) {
-                        recapText = res.trim();
-                        if (!/enregistr/i.test(recapText)) {
-                            recapText += `\nTon bilan du jour est enregistré : humeur ${lM}, énergie ${lE}, motivation ${lMo}.`;
-                        }
-                    }
-                } catch (_) { }
-            }
-
-            if (!recapText) {
-                recapText = `Parfait, c'est bien noté ! Ton bilan du jour est enregistré : humeur ${lM}, énergie ${lE}, motivation ${lMo}. Belle journée de travail !`;
-            }
+            const recapText = `Parfait, c'est bien noté ! Ton bilan du jour est enregistré : humeur ${lM}, énergie ${lE}, motivation ${lMo}.`;
 
             await this._sayCoach(recapText, {
                 intent: null,
