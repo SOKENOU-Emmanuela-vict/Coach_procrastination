@@ -781,3 +781,75 @@ body.theme-dark .bureau-program-badge,
     border-color: var(--accent-primary);
 }
 
+/* =========================================================
+   DISPOSITION ÉPURÉE DU BUREAU : 2 COLONNES + VERTICAL + RACCOURCIS EN BAS
+   ========================================================= */
+.bureau-two-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    align-items: stretch;
+}
+
+@media (max-width: 1024px) {
+    .bureau-two-cols {
+        grid-template-columns: 1fr;
+    }
+}
+
+.bureau-program-vertical {
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.bureau-program-axes-vertical {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+}
+
+.bureau-program-axis-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+}
+
+.bureau-program-axis-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.bureau-program-axis-row .bureau-program-axis-top {
+    margin-bottom: 4px;
+}
+
+.bureau-program-axis-row .bureau-program-axis-desc {
+    margin-bottom: 0;
+}
+
+.bureau-program-axis-row .bureau-program-axis-btn {
+    width: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 6px 12px;
+}
+
+.bureau-today-host {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.bureau-academic-corner .bureau-stat-list {
+    gap: 8px;
+}
+
+.bureau-shortcuts-bottom {
+    margin-top: 4px;
+}
+
+

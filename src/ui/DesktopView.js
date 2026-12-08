@@ -29,7 +29,7 @@ export class DesktopView {
         const sleepHours = sleepMinutes > 0 ? Math.round((sleepMinutes / 60) * 10) / 10 : null;
         const average = state.academicSummary?.average?.value;
         const targetCredits = state.academicSummary?.cectStatus?.officialTotal;
-        
+
         // Date pédagogique en format long (ex: Lundi 23 Juin 2026)
         const dateOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
         const pedaDate = this.app.getPedagogicalDateObject ? this.app.getPedagogicalDateObject() : new Date();
@@ -60,7 +60,8 @@ export class DesktopView {
         // Axe B : Grand Projet Innovant
         const projectList = Array.isArray(state.projects) ? state.projects : [];
         const grandProj = projectList.find(p => p.id === 'proj_grand_programme_2026') || null;
-        const grandProjPhase = "Phase 1 : Diagnostic & Choix (3 problèmes réels)";
+        const chosenIdea = grandProj?.ideationStudies?.find(i => i.chosen);
+        const grandProjPhase = chosenIdea ? `Sujet validé : ${chosenIdea.title}` : "Phase 1 : Diagnostic & Choix (3 problèmes réels)";
 
         // Axe C : Anglais A1 vers A2
         const englishLang = userLanguages.find(l => l.id === 'lang_english' || /anglais|english/i.test(l.name)) || DEFAULT_PROGRAM_ENGLISH;
@@ -72,10 +73,10 @@ export class DesktopView {
         };
         const pilDoneCount = Object.values(englishPillars).filter(p => p && p.doneToday).length;
 
-        // Axe D : 6 Livres
+        // Axe D : Livres de fond & Lectures
         const bookList = Array.isArray(state.books) ? state.books : [];
-        const booksReadCount = bookList.filter(b => b.status === 'completed').length;
-        const totalBooksCount = bookList.length || 6;
+        const booksReadCount = bookList.filter(b => b.status === 'finished' || b.status === 'completed').length;
+        const totalBooksCount = bookList.length;
 
         // Axe E : Deux Pas Quotidiens
         const checkIn = state.todayCheckIn || {};
@@ -140,6 +141,15 @@ export class DesktopView {
                     <i class="bi bi-clock"></i>
                     <span>${currentTimeDisplay}</span>
                 </div>
+                ${(() => {
+                    const cloud = this.app && typeof this.app.getCloudStatus === 'function' ? this.app.getCloudStatus() : null;
+                    const isOnline = cloud && cloud.signedIn;
+                    const label = isOnline ? (cloud.email.split('@')[0] || 'Cloud OK') : 'Compte Cloud';
+                    const icon = isOnline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-up';
+                    const cls = isOnline ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+                    const title = isOnline ? `Connecté à Firebase : ${cloud.email}` : 'Connexion / Créer un compte Firebase pour sauvegarder dans le Cloud';
+                    return `<button type="button" id="btn-cloud-account" class="${cls}" title="${escapeHtml(title)}"><i class="bi ${icon}"></i> <span>${escapeHtml(label)}</span></button>`;
+                })()}
                 <button type="button" id="btn-backup-modal" class="btn btn-secondary btn-sm" title="Sauvegarde et restauration des données">
                     <i class="bi bi-shield-check"></i> <span>Sauvegarde</span>
                 </button>
@@ -149,192 +159,11 @@ export class DesktopView {
             </div>
         </header>
 
-        <!-- GRILLE PRINCIPALE (NOTION STYLE) -->
-        <div class="bureau-grid">
-            
-            <!-- BANDEAU DU PROGRAMME INTENSIF (18 NOV - 25 DÉC 2026) -->
-            <div class="bureau-program-banner card bureau-grid-span-3">
-                <div class="bureau-program-header">
-                    <div class="bureau-program-title-wrap">
-                        <div class="bureau-program-badge">
-                            <i class="bi bi-fire"></i> Programme Intensif · 111h Total
-                        </div>
-                        <h2 class="bureau-program-title">Programme du 18 Novembre au 25 Décembre 2026</h2>
-                        <span class="bureau-program-meta">
-                            <strong>3h / jour strict (180 min)</strong> • J-${daysRemaining} (${daysElapsed} / ${totalProgramDays} jours) • Objectifs concrets & vérifiables
-                        </span>
-                    </div>
-                    <div class="bureau-program-action-wrap">
-                        <button type="button" id="btn-desktop-plan-program" class="btn btn-primary bureau-btn-plan-prog" title="Placer automatiquement les 5 blocs (180 min) dans mes créneaux libres d'aujourd'hui">
-                            <i class="bi bi-lightning-charge-fill"></i> Planifier mes 3h aujourd'hui
-                        </button>
-                    </div>
-                </div>
+        <!-- GRILLE PRINCIPALE (DISPOSITION ÉPURÉE) -->
+        <div class="bureau-grid bureau-grid-v2">
 
-                <div class="bureau-program-progress-bar" title="Progression du programme : Jour ${daysElapsed} sur ${totalProgramDays}">
-                    <div class="bureau-program-progress-fill" style="width: ${progressDaysPercent}%;"></div>
-                </div>
-
-                <!-- 5 AXES EN GRILLE COMPACTE -->
-                <div class="bureau-program-axes-grid">
-                    
-                    <!-- AXE A : Formations & Certifications -->
-                    <div class="bureau-program-axis-card">
-                        <div class="bureau-program-axis-top">
-                            <span class="bureau-program-axis-tag"><i class="bi bi-mortarboard"></i> Axe A · 50 min/j</span>
-                            <span class="bureau-program-axis-count">${certDoneCount}/${certTotalCount}</span>
-                        </div>
-                        <h4 class="bureau-program-axis-name">Certifications & Formations</h4>
-                        <p class="bureau-program-axis-desc">Cisco IoT, Kaggle ML, NVIDIA DL PyTorch</p>
-                        <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
-                            Voir dans École &rarr;
-                        </button>
-                    </div>
-
-                    <!-- AXE B : Grand Projet Innovant -->
-                    <div class="bureau-program-axis-card">
-                        <div class="bureau-program-axis-top">
-                            <span class="bureau-program-axis-tag"><i class="bi bi-cpu"></i> Axe B · 45 min/j</span>
-                            <span class="bureau-program-axis-count">6 Modules</span>
-                        </div>
-                        <h4 class="bureau-program-axis-name">Grand Projet Innovant</h4>
-                        <p class="bureau-program-axis-desc">${escapeHtml(grandProjPhase)}</p>
-                        <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
-                            Accéder au Projet &rarr;
-                        </button>
-                    </div>
-
-                    <!-- AXE C : Anglais A1 vers A2 -->
-                    <div class="bureau-program-axis-card">
-                        <div class="bureau-program-axis-top">
-                            <span class="bureau-program-axis-tag"><i class="bi bi-globe"></i> Axe C · 45 min/j</span>
-                            <span class="bureau-program-axis-count">${pilDoneCount}/4 piliers</span>
-                        </div>
-                        <h4 class="bureau-program-axis-name">Anglais : A1 &rarr; A2</h4>
-                        <p class="bureau-program-axis-desc">Vocabulaire, Écoute, Répétition, Conversation</p>
-                        <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="languages">
-                            Pratiquer l'Anglais &rarr;
-                        </button>
-                    </div>
-
-                    <!-- AXE D : 6 Livres Dév Perso -->
-                    <div class="bureau-program-axis-card">
-                        <div class="bureau-program-axis-top">
-                            <span class="bureau-program-axis-tag"><i class="bi bi-book"></i> Axe D · 25 min/j</span>
-                            <span class="bureau-program-axis-count">${booksReadCount}/${totalBooksCount} lus</span>
-                        </div>
-                        <h4 class="bureau-program-axis-name">6 Livres Dév. Perso</h4>
-                        <p class="bureau-program-axis-desc">Covey, Clear, Carnegie x2, McKeown, Newport</p>
-                        <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="life">
-                            Ouvrir mes Lectures &rarr;
-                        </button>
-                    </div>
-
-                    <!-- AXE E : Deux Pas Quotidiens -->
-                    <div class="bureau-program-axis-card">
-                        <div class="bureau-program-axis-top">
-                            <span class="bureau-program-axis-tag"><i class="bi bi-check2-circle"></i> Axe E · 15 min/j</span>
-                            <span class="bureau-program-axis-count">${(personalStep.done ? 1 : 0) + (professionalStep.done ? 1 : 0)}/2 pas</span>
-                        </div>
-                        <h4 class="bureau-program-axis-name">Deux Pas Quotidiens</h4>
-                        <p class="bureau-program-axis-desc">
-                            👤 Perso: ${personalStep.done ? '✅ Fait' : '⏳ À faire'} · 💼 Pro: ${professionalStep.done ? '✅ Fait' : '⏳ À faire'}
-                        </p>
-                        <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="bilan">
-                            Faire mon Bilan &rarr;
-                        </button>
-                    </div>
-
-                </div>
-            </div>
-
-            <!-- 1. SESSION EN COURS -->
-            <div class="bureau-session-card">
-                ${(() => {
-                    const now = new Date();
-                    const currentDateStr = this.app.getPedagogicalDate ? this.app.getPedagogicalDate(now) : '';
-                    const currentTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-                    const todayEvents = (state.calendarData?.events || []).filter(e => e.date === currentDateStr);
-                    let currentEvent = null;
-                    todayEvents.forEach(e => {
-                        if (!e.startTime) return;
-                        const startH = parseInt(e.startTime.split(':')[0]);
-                        const startM = parseInt(e.startTime.split(':')[1] || 0);
-                        let endH = startH + 1, endM = startM;
-                        if (e.endTime) {
-                            endH = parseInt(e.endTime.split(':')[0]);
-                            endM = parseInt(e.endTime.split(':')[1] || 0);
-                        } else if (e.targetDuration) {
-                            const totalM = startM + e.targetDuration;
-                            endH = startH + Math.floor(totalM / 60);
-                            endM = totalM % 60;
-                        }
-                        const endTimeStr = `${endH.toString().padStart(2, '0')}:${endM.toString().padStart(2, '0')}`;
-                        if (e.startTime <= currentTimeStr && endTimeStr > currentTimeStr) {
-                            currentEvent = { ...e, endTimeStr };
-                        }
-                    });
-
-                    this.currentDesktopEvent = currentEvent;
-
-                    if (currentEvent) {
-                        return `
-                        <div>
-                            <span class="bureau-eyebrow">Session en cours</span>
-                            <h3 class="bureau-session-title">${escapeHtml(currentEvent.title || currentEvent.type)}</h3>
-                            <span class="bureau-session-time">${currentEvent.startTime} — ${currentEvent.endTimeStr}</span>
-                        </div>
-                        <div class="bureau-session-btn-wrap">
-                            <button type="button" id="btn-desktop-course" class="btn btn-secondary bureau-btn-full">
-                                Démarrer la session
-                            </button>
-                        </div>`;
-                    }
-                    return `
-                        <div>
-                            <span class="bureau-eyebrow">Repos</span>
-                            <h3 class="bureau-session-empty-title">Aucune session en cours</h3>
-                        </div>
-                        <div class="bureau-session-btn-wrap">
-                            <button type="button" id="btn-desktop-course" class="btn btn-secondary bureau-btn-full">
-                                Démarrer une session
-                            </button>
-                        </div>
-                    `;
-                })()}
-            </div>
-
-            <!-- 2. PROCHAINS ÉVÉNEMENTS -->
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title">Prochains événements</h3>
-                </div>
-                <div class="card-body">
-                    <div class="bureau-event-list">
-                        ${(() => {
-                            const now = new Date();
-                            const currentDateStr = this.app.getPedagogicalDate ? this.app.getPedagogicalDate(now) : '';
-                            const currentTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-                            const todayEvents = (state.calendarData?.events || []).filter(e => e.date === currentDateStr && e.startTime > currentTimeStr);
-                            todayEvents.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
-                            
-                            if (todayEvents.length === 0) return '<div class="bureau-empty">Aucun événement prévu.</div>';
-                            
-                            return todayEvents.slice(0, 3).map((e) => `
-                                <div class="bureau-event-item">
-                                    <div class="bureau-event-time">${e.startTime}</div>
-                                    <div class="bureau-event-details">
-                                        <strong>${escapeHtml(e.title || e.type)}</strong>
-                                    </div>
-                                </div>
-                            `).join('');
-                        })()}
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. RÉSUMÉ ACADÉMIQUE -->
-            <div class="card">
+            <!-- 1. COIN EN HAUT À GAUCHE : RÉSUMÉ ACADÉMIQUE -->
+            <div class="card bureau-academic-corner">
                 <div class="card-header">
                     <h3 class="card-title bureau-card-title-icon">
                         <i class="bi bi-mortarboard"></i> Résumé Académique
@@ -354,13 +183,147 @@ export class DesktopView {
                 </div>
             </div>
 
-            <!-- 4. RACCOURCIS (SPAN 2) -->
-            <div class="card bureau-grid-span-2">
+            <!-- HAUT DROITE : LE COACH -->
+            <div class="bureau-coach-card bureau-grid-span-2">
+                <div class="bureau-coach-header">
+                    <h3 class="card-title"><i class="bi bi-chat-quote"></i> Le Coach</h3>
+                </div>
+                <div class="bureau-coach-bubble">
+                    "${coachMessage}"
+                </div>
+                <div class="bureau-coach-input-group">
+                    <input type="text" id="desktop-ask-coach" class="form-input" placeholder="Demander conseil...">
+                    <button type="button" class="btn btn-primary bureau-nav-item bureau-btn-send" data-view="chat" title="Envoyer au coach">
+                        <i class="bi bi-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. AU-DESSUS DES RACCOURCIS : 2 COLONNES (PROGRAMME VERTICAL | PROGRAMME D'AUJOURD'HUI) -->
+            <div class="bureau-two-cols bureau-grid-span-3">
+
+                <!-- COLONNE 1 : PROGRAMME DU 18 NOV AU 25 DÉC EN VERTICAL -->
+                <div class="bureau-program-banner bureau-program-vertical card">
+                    <div class="bureau-program-header">
+                        <div class="bureau-program-title-wrap">
+                            <div class="bureau-program-badge">
+                                <i class="bi bi-fire"></i> Programme Intensif · 111h Total
+                            </div>
+                            <h2 class="bureau-program-title">Programme du 18 Novembre au 25 Décembre 2026</h2>
+                            <span class="bureau-program-meta">
+                                <strong>3h / jour strict (180 min)</strong> • J-${daysRemaining} (${daysElapsed} / ${totalProgramDays} jours) • Objectifs concrets & vérifiables
+                            </span>
+                        </div>
+                        <div class="bureau-program-action-wrap">
+                            <button type="button" id="btn-desktop-plan-program" class="btn btn-primary bureau-btn-plan-prog" title="Placer automatiquement les 5 blocs (180 min) dans mes créneaux libres d'aujourd'hui">
+                                <i class="bi bi-lightning-charge-fill"></i> Planifier mes 3h aujourd'hui
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bureau-program-progress-bar" title="Progression du programme : Jour ${daysElapsed} sur ${totalProgramDays}">
+                        <div class="bureau-program-progress-fill" style="width: ${progressDaysPercent}%;"></div>
+                    </div>
+
+                    <!-- 5 AXES EMPILÉS VERTICALEMENT -->
+                    <div class="bureau-program-axes-vertical">
+                        
+                        <!-- AXE A : Formations & Certifications -->
+                        <div class="bureau-program-axis-card bureau-program-axis-row">
+                            <div class="bureau-program-axis-info">
+                                <div class="bureau-program-axis-top">
+                                    <span class="bureau-program-axis-tag"><i class="bi bi-mortarboard"></i> Axe A · 50 min/j</span>
+                                    <span class="bureau-program-axis-count">${certDoneCount}/${certTotalCount}</span>
+                                </div>
+                                <h4 class="bureau-program-axis-name">Certifications & Formations</h4>
+                                <p class="bureau-program-axis-desc">Cisco IoT, Arduino 3D, Kaggle ML, NVIDIA DL PyTorch</p>
+                            </div>
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
+                                École &rarr;
+                            </button>
+                        </div>
+
+                        <!-- AXE B : Grand Projet Innovant -->
+                        <div class="bureau-program-axis-card bureau-program-axis-row">
+                            <div class="bureau-program-axis-info">
+                                <div class="bureau-program-axis-top">
+                                    <span class="bureau-program-axis-tag"><i class="bi bi-cpu"></i> Axe B · 45 min/j</span>
+                                    <span class="bureau-program-axis-count">6 Modules</span>
+                                </div>
+                                <h4 class="bureau-program-axis-name">Grand Projet Innovant</h4>
+                                <p class="bureau-program-axis-desc">${escapeHtml(grandProjPhase)}</p>
+                            </div>
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
+                                Projet &rarr;
+                            </button>
+                        </div>
+
+                        <!-- AXE C : Anglais A1 vers A2 -->
+                        <div class="bureau-program-axis-card bureau-program-axis-row">
+                            <div class="bureau-program-axis-info">
+                                <div class="bureau-program-axis-top">
+                                    <span class="bureau-program-axis-tag"><i class="bi bi-globe"></i> Axe C · 45 min/j</span>
+                                    <span class="bureau-program-axis-count">${pilDoneCount}/4 piliers</span>
+                                </div>
+                                <h4 class="bureau-program-axis-name">Anglais : A1 &rarr; A2</h4>
+                                <p class="bureau-program-axis-desc">Vocabulaire, Écoute, Répétition, Conversation</p>
+                            </div>
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="languages">
+                                Anglais &rarr;
+                            </button>
+                        </div>
+
+                        <!-- AXE D : Lectures & Dév Perso -->
+                        <div class="bureau-program-axis-card bureau-program-axis-row">
+                            <div class="bureau-program-axis-info">
+                                <div class="bureau-program-axis-top">
+                                    <span class="bureau-program-axis-tag"><i class="bi bi-book"></i> Axe D · 25 min/j</span>
+                                    <span class="bureau-program-axis-count">${booksReadCount}/${totalBooksCount} lus</span>
+                                </div>
+                                <h4 class="bureau-program-axis-name">Lectures & Dév. Perso</h4>
+                                <p class="bureau-program-axis-desc">${totalBooksCount > 0 ? `${totalBooksCount} livres au programme • 25 min/j` : 'Ajoutez vos livres dans Vie'}</p>
+                            </div>
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="life">
+                                Lectures &rarr;
+                            </button>
+                        </div>
+
+                        <!-- AXE E : Deux Pas Quotidiens -->
+                        <div class="bureau-program-axis-card bureau-program-axis-row">
+                            <div class="bureau-program-axis-info">
+                                <div class="bureau-program-axis-top">
+                                    <span class="bureau-program-axis-tag"><i class="bi bi-check2-circle"></i> Axe E · 15 min/j</span>
+                                    <span class="bureau-program-axis-count">${(personalStep.done ? 1 : 0) + (professionalStep.done ? 1 : 0)}/2 pas</span>
+                                </div>
+                                <h4 class="bureau-program-axis-name">Deux Pas Quotidiens</h4>
+                                <p class="bureau-program-axis-desc">
+                                    👤 Perso: ${personalStep.done ? '✅ Fait' : '⏳ À faire'} · 💼 Pro: ${professionalStep.done ? '✅ Fait' : '⏳ À faire'}
+                                </p>
+                            </div>
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="bilan">
+                                Bilan &rarr;
+                            </button>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- COLONNE 2 : PROGRAMME D'AUJOURD'HUI (COMPAGNON V1 INTÉGRÉ) -->
+                <div id="desktop-today-program-host" class="bureau-today-host"></div>
+
+            </div>
+
+            <!-- 3. TOUT EN BAS : RACCOURCIS -->
+            <div class="card bureau-grid-span-3 bureau-shortcuts-bottom">
                 <div class="card-header">
                     <h3 class="card-title">Raccourcis</h3>
                 </div>
                 <div class="card-body">
                     <div class="bureau-shortcut-grid">
+                        <a href="https://learn-arduino-red.vercel.app/fr/#board" target="_blank" rel="noopener noreferrer" class="bureau-shortcut-item" title="Simulateur & Leçons Arduino 3D (IoT)">
+                            <i class="bi bi-cpu bureau-shortcut-icon"></i>
+                            <span class="bureau-shortcut-label">Arduino 3D</span>
+                        </a>
                         <a href="https://github.com" target="_blank" rel="noopener noreferrer" class="bureau-shortcut-item">
                             <i class="bi bi-github bureau-shortcut-icon"></i>
                             <span class="bureau-shortcut-label">GitHub</span>
@@ -378,119 +341,6 @@ export class DesktopView {
                             <span class="bureau-shortcut-label">Spotify</span>
                         </a>
                     </div>
-                </div>
-            </div>
-
-            <!-- 5. PROGRÈS LANGUES -->
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title bureau-card-title-icon">
-                        <i class="bi bi-globe"></i> Progrès langues
-                    </h3>
-                </div>
-                <div class="card-body">
-                    <div class="bureau-lang-list">
-                        ${(() => {
-                            const listToRender = (userLanguages && userLanguages.length > 0) ? userLanguages : [DEFAULT_PROGRAM_ENGLISH];
-                            return listToRender.slice(0, 3).map((l) => {
-                                const completed = l.tracking?.sessionsCompleted || 0;
-                                const target = (l.plan?.sessionsPerWeek || 7) * 4;
-                                const prog = target > 0 ? Math.min(100, Math.round((completed / target) * 100)) : 0;
-                                const pil = l.pillars || {};
-                                const pilCount = Object.keys(pil).length;
-                                const pilDone = Object.values(pil).filter(p => p && p.doneToday).length;
-                                return `
-                                <div class="bureau-lang-item">
-                                    <div class="bureau-lang-circle">
-                                        ${prog}%
-                                    </div>
-                                    <div>
-                                        <strong class="bureau-lang-title">${escapeHtml(l.icon || '🌐')} ${escapeHtml(l.title || l.name)}</strong>
-                                        <span class="bureau-lang-sub">${escapeHtml(l.level || 'A1')} · ${completed} séance${completed > 1 ? 's' : ''} ${pilCount > 0 ? `· ${pilDone}/${pilCount} piliers faits` : ''}</span>
-                                    </div>
-                                </div>`;
-                            }).join('');
-                        })()}
-                    </div>
-                </div>
-            </div>
-
-            <!-- 6. AUJOURD'HUI -->
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title">Aujourd'hui</h3>
-                </div>
-                <div class="card-body">
-                    <div class="bureau-stat-pair">
-                        <div class="bureau-stat-box">
-                            <div class="bureau-stat-num">${state.dailyPlan?.sessions?.length || 0}</div>
-                            <div class="bureau-stat-label">Sessions</div>
-                        </div>
-                        <div class="bureau-stat-box">
-                            <div class="bureau-stat-num bureau-stat-num-success">${(state.dailyPlan?.sessions || []).filter(s => s.completed).length}</div>
-                            <div class="bureau-stat-label">Complétées</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 7. LIFE & BIEN-ÊTRE -->
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title">Vie & Bien-être</h3>
-                </div>
-                <div class="card-body">
-                    <div class="bureau-life-list">
-                        <div>
-                            <div class="bureau-life-row">
-                                <span class="bureau-life-label"><i class="bi bi-droplet"></i> Hydratation</span>
-                                <strong class="bureau-life-val">${state.todayCheckIn?.water ? state.todayCheckIn.water + 'L' : 'Non renseigné'}</strong>
-                            </div>
-                            <div class="bureau-progress-bar">
-                                <div class="bureau-progress-fill" data-progress="${state.todayCheckIn?.water ? Math.min(100, (state.todayCheckIn.water/2)*100) : 0}"></div>
-                            </div>
-                        </div>
-                        <div>
-                            <div class="bureau-life-row">
-                                <span class="bureau-life-label"><i class="bi bi-moon"></i> Sommeil</span>
-                                <strong class="bureau-life-val">${sleepHours !== null ? sleepHours + 'h' : 'Non renseigné'}</strong>
-                            </div>
-                            <div class="bureau-progress-bar">
-                                <div class="bureau-progress-fill" data-progress="${sleepHours !== null ? Math.min(100, (sleepHours/8)*100) : 0}"></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 8. RAPPELS DU COACH -->
-            <div class="card bureau-coach-reminders-card" id="desktop-coach-reminders" data-view="chat" title="Ouvrir le coach">
-                <div class="card-header bureau-coach-reminders-header">
-                    <h3 class="card-title bureau-card-title-icon">
-                        <i class="bi bi-bell"></i> Rappels du coach
-                    </h3>
-                    <span class="badge bureau-coach-chat-badge">Chat &rarr;</span>
-                </div>
-                <div class="card-body">
-                    <p class="bureau-coach-reminder-text">
-                        ${coachReminderText}
-                    </p>
-                </div>
-            </div>
-
-            <!-- 9. LE COACH -->
-            <div class="bureau-coach-card">
-                <div class="bureau-coach-header">
-                    <h3 class="card-title"><i class="bi bi-chat-quote"></i> Le Coach</h3>
-                </div>
-                <div class="bureau-coach-bubble">
-                    "${coachMessage}"
-                </div>
-                <div class="bureau-coach-input-group">
-                    <input type="text" id="desktop-ask-coach" class="form-input" placeholder="Demander conseil...">
-                    <button type="button" class="btn btn-primary bureau-nav-item bureau-btn-send" data-view="chat" title="Envoyer au coach">
-                        <i class="bi bi-arrow-right"></i>
-                    </button>
                 </div>
             </div>
 
@@ -523,7 +373,7 @@ export class DesktopView {
     </div>
 </div>
         `;
-        
+
         this.container.innerHTML = html;
         this.attachEvents();
     }
@@ -580,8 +430,11 @@ export class DesktopView {
                     if (typeof this.app.scheduleDailyProgram180 === 'function') {
                         const res = await this.app.scheduleDailyProgram180();
                         if (res && res.success) {
-                            alert(`🎯 Programme Intensif (180 min) :\n\n${res.message}`);
-                            if (this.app.renderView) await this.app.renderView('planning');
+                            if (this.app.refreshUserStats) await this.app.refreshUserStats();
+                            if (this.app.quickCompanion && this.app.quickCompanion.refresh) {
+                                await this.app.quickCompanion.refresh();
+                            }
+                            alert(`🎯 Programme Intensif (180 min) planifié dans ton Programme d'aujourd'hui :\n\n${res.message}`);
                         } else {
                             alert(res?.reason || "Créneaux libres insuffisants pour placer les 180 min aujourd'hui.");
                         }
@@ -609,6 +462,9 @@ export class DesktopView {
                 }
             });
         }
+
+        const btnCloud = this.container.querySelector('#btn-cloud-account');
+        if (btnCloud) btnCloud.addEventListener('click', () => { if (this.app.openCloudAccountModal) this.app.openCloudAccountModal(); });
 
         // MODALE SAUVEGARDE & RESTAURATION
         const backupModal = this.container.querySelector('#backup-modal');
