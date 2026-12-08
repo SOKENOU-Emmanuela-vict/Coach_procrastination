@@ -28,6 +28,9 @@ export class Project {
             if (config.subjectId !== undefined) {
                 this.subjectId = config.subjectId;
             }
+            if (config.resourceUrl) {
+                this.resourceUrl = config.resourceUrl;
+            }
         } else {
             // Legacy constructor compat: new Project(id, title)
             this.id = idOrConfig;

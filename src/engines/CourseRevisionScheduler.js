@@ -225,7 +225,8 @@ export class CourseRevisionScheduler {
                 type: 'formation',
                 priority: 'high',
                 preferredStart: 480, // 08:00 (Matin Deep Work)
-                notes: "NVIDIA Deep Learning, Cisco IoT ou Kaggle ML (50 min)."
+                resourceLink: "https://learn-arduino-red.vercel.app/fr/#board",
+                notes: "Cisco IoT / Simulateur Arduino 3D (16 leçons), Kaggle ML ou NVIDIA DL (50 min)."
             },
             {
                 key: 'projet',
@@ -234,7 +235,8 @@ export class CourseRevisionScheduler {
                 type: 'project',
                 priority: 'high',
                 preferredStart: 540, // 09:00 (Matin Deep Work)
-                notes: "Avancement sur l'un des 6 modules ou étude comparative Phase 1 (45 min)."
+                resourceLink: "https://learn-arduino-red.vercel.app/fr/#board",
+                notes: "Avancement sur l'un des 6 modules (IoT/Arduino 3D ou étude Phase 1, 45 min)."
             },
             {
                 key: 'anglais',
@@ -357,6 +359,7 @@ export class CourseRevisionScheduler {
                     lockStatus: 'flexible',
                     priority: block.priority,
                     source: 'program_180',
+                    resourceLink: block.resourceLink || null,
                     notes: `${block.notes} [clé: ${block.key}]`
                 });
 

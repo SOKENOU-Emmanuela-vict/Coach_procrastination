@@ -15,6 +15,7 @@ export const DEFAULT_GRAND_PROJECT = {
     targetDate: "2026-12-25",
     duration: "111h (45 min/jour)",
     location: "Bénin / Local",
+    resourceUrl: "https://learn-arduino-red.vercel.app/fr/#board",
     notes: "Livrable final au 25 décembre : prototype fonctionnel, testé, documenté et présentable, avec dépôt GitHub et démonstration.",
     steps: [
         { id: 'step_mod1_iot', title: "Module 1 : Acquisition de données IoT (capteurs & protocoles)", status: "todo", completed: false },
@@ -43,7 +44,7 @@ export const DEFAULT_GRAND_PROJECT = {
             innovation: "Sonde multiparamètre IoT + classification ML du niveau de potabilité/danger en temps réel.",
             feasibilityCost: "Capteurs pH/turbidité + ESP32 (~25 000 FCFA), étalonnage délicat.",
             targetUsers: "Municipalités, gestionnaires de forages communautaires, riverains.",
-            chosen: false
+            chosen: true
         },
         {
             id: 'idea_3',
@@ -67,18 +68,27 @@ export class ProjectEngine {
     async getProjects() {
         let raw = await this.storage.loadData('projects');
         if (!raw || !Array.isArray(raw) || raw.length === 0) {
-            raw = [DEFAULT_GRAND_PROJECT];
+            raw = [JSON.parse(JSON.stringify(DEFAULT_GRAND_PROJECT))];
             await this.storage.saveData('projects', raw);
         } else if (!raw.some(p => p.id === 'proj_grand_programme_2026' || (p.ideationStudies && p.ideationStudies.length > 0))) {
-            raw.push(DEFAULT_GRAND_PROJECT);
+            raw.push(JSON.parse(JSON.stringify(DEFAULT_GRAND_PROJECT)));
             await this.storage.saveData('projects', raw);
+        } else {
+            const gp = raw.find(p => p.id === 'proj_grand_programme_2026');
+            if (gp && !gp.resourceUrl && DEFAULT_GRAND_PROJECT.resourceUrl) {
+                gp.resourceUrl = DEFAULT_GRAND_PROJECT.resourceUrl;
+                await this.storage.saveData('projects', raw);
+            }
         }
         return raw.map(p => new Project(p));
     }
 
     async saveProject(project) {
-        const projects = await this.getProjects();
         const toSave = project instanceof Project ? project : new Project(project);
+        if (!toSave.id) {
+            toSave.id = `proj_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+        }
+        const projects = await this.getProjects();
         const index = projects.findIndex(p => p.id === toSave.id);
         if (index !== -1) {
             if (projects[index].subjectId && !toSave.subjectId) {
@@ -88,7 +98,8 @@ export class ProjectEngine {
         } else {
             projects.push(toSave);
         }
-        await this.storage.saveData('projects', projects);
+        const serializable = projects.map(p => JSON.parse(JSON.stringify(p)));
+        await this.storage.saveData('projects', serializable);
         AppLogger.info(`ProjectEngine: Projet ${toSave.id} sauvegardé.`);
         return toSave;
     }
@@ -96,7 +107,8 @@ export class ProjectEngine {
     async deleteProject(id) {
         let projects = await this.getProjects();
         projects = projects.filter(p => p.id !== id);
-        await this.storage.saveData('projects', projects);
+        const serializable = projects.map(p => JSON.parse(JSON.stringify(p)));
+        await this.storage.saveData('projects', serializable);
         AppLogger.info(`ProjectEngine: Projet ${id} supprimé.`);
     }
 
@@ -179,25 +191,93 @@ export class ProjectEngine {
 
     // --- LECTURES ---
     static DEFAULT_PROGRAM_BOOKS = [
-        { id: 'book_covey_7habits', title: "Les 7 habitudes de ceux qui réalisent tout ce qu'ils entreprennent", author: "Stephen Covey", totalPages: 432, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" },
-        { id: 'book_clear_atomic', title: "Un rien peut tout changer", author: "James Clear", totalPages: 320, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" },
-        { id: 'book_carnegie_public', title: "Comment parler en public", author: "Dale Carnegie", totalPages: 256, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" },
-        { id: 'book_carnegie_friends', title: "Comment se faire des amis", author: "Dale Carnegie", totalPages: 320, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" },
-        { id: 'book_mckeown_essentialism', title: "L'Essentialisme", author: "Greg McKeown", totalPages: 272, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" },
-        { id: 'book_newport_deepwork', title: "Deep Work", author: "Cal Newport", totalPages: 304, pagesRead: 0, status: "to_read", targetDate: "2026-12-25", notes: "" }
+        { 
+            id: 'book_covey_7habits', 
+            title: "Les 7 habitudes de ceux qui réalisent tout ce qu'ils entreprennent", 
+            author: "Stephen Covey", 
+            totalPages: 432, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: "",
+            onlineUrl: "https://archive.org/details/lessepthabitudes0000cove_i7a3"
+        },
+        { 
+            id: 'book_clear_atomic', 
+            title: "Un rien peut tout changer (Atomic Habits)", 
+            author: "James Clear", 
+            totalPages: 320, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: "",
+            fileUrl: "/books/11%20-%20Atomic%20Habits%20(Les%20mini-habitudes%20qui%20changent%20tout)%20-%20James%20Clear.pdf"
+        },
+        { 
+            id: 'book_carnegie_public', 
+            title: "Comment parler en public", 
+            author: "Dale Carnegie", 
+            totalPages: 256, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: "",
+            onlineUrl: "https://archive.org/details/artofpublicspeak0000carn_p9h2"
+        },
+        { 
+            id: 'book_carnegie_friends', 
+            title: "Comment se faire des amis et influencer les autres", 
+            author: "Dale Carnegie", 
+            totalPages: 320, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: "",
+            fileUrl: "/books/12%20-%20Comment%20se%20faire%20des%20amis%20et%20influencer%20les%20autres%20-%20Dale%20Carnegie.pdf"
+        },
+        { 
+            id: 'book_mckeown_essentialism', 
+            title: "L'Essentialisme", 
+            author: "Greg McKeown", 
+            totalPages: 272, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: ""
+        },
+        { 
+            id: 'book_newport_deepwork', 
+            title: "Deep Work", 
+            author: "Cal Newport", 
+            totalPages: 304, 
+            pagesRead: 0, 
+            status: "to_read", 
+            targetDate: "2026-12-25", 
+            notes: ""
+        }
     ];
 
     async getBooks() {
         let raw = await this.storage.loadData('books');
         if (!raw || !Array.isArray(raw) || raw.length === 0) {
-            raw = ProjectEngine.DEFAULT_PROGRAM_BOOKS;
+            raw = JSON.parse(JSON.stringify(ProjectEngine.DEFAULT_PROGRAM_BOOKS));
             await this.storage.saveData('books', raw);
         } else {
             let updated = false;
             for (const defBook of ProjectEngine.DEFAULT_PROGRAM_BOOKS) {
-                if (!raw.some(b => b.id === defBook.id || (b.title && b.title.toLowerCase().includes(defBook.title.toLowerCase().slice(0, 15))))) {
-                    raw.push(defBook);
+                const existing = raw.find(b => b.id === defBook.id || (b.title && b.title.toLowerCase().trim() === defBook.title.toLowerCase().trim()));
+                if (!existing) {
+                    raw.push(JSON.parse(JSON.stringify(defBook)));
                     updated = true;
+                } else {
+                    if (defBook.fileUrl && !existing.fileUrl) {
+                        existing.fileUrl = defBook.fileUrl;
+                        updated = true;
+                    }
+                    if (defBook.onlineUrl && !existing.onlineUrl) {
+                        existing.onlineUrl = defBook.onlineUrl;
+                        updated = true;
+                    }
                 }
             }
             if (updated) {
@@ -208,18 +288,24 @@ export class ProjectEngine {
     }
 
     async saveBook(book) {
+        if (!book) return null;
+        const bookObj = book instanceof Book ? book : new Book(book);
+        if (!bookObj.id) bookObj.id = `book_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const books = await this.getBooks();
-        const index = books.findIndex(b => b.id === book.id);
-        if (index !== -1) books[index] = book;
-        else books.push(book);
-        await this.storage.saveData('books', books);
-        AppLogger.info(`ProjectEngine: Livre ${book.id} sauvegardé.`);
+        const index = books.findIndex(b => b.id === bookObj.id);
+        if (index !== -1) books[index] = bookObj;
+        else books.push(bookObj);
+        const serializable = books.map(b => (typeof b.toJSON === 'function' ? b.toJSON() : JSON.parse(JSON.stringify(b))));
+        await this.storage.saveData('books', serializable);
+        AppLogger.info(`ProjectEngine: Livre ${bookObj.id} sauvegardé.`);
+        return bookObj;
     }
 
     async deleteBook(id) {
         let books = await this.getBooks();
         books = books.filter(b => b.id !== id);
-        await this.storage.saveData('books', books);
+        const serializable = books.map(b => (typeof b.toJSON === 'function' ? b.toJSON() : JSON.parse(JSON.stringify(b))));
+        await this.storage.saveData('books', serializable);
         AppLogger.info(`ProjectEngine: Livre ${id} supprimé.`);
     }
 
@@ -230,12 +316,14 @@ export class ProjectEngine {
     }
 
     async savePersonalTask(task) {
+        if (!task.id) task.id = `ptask_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const tasks = await this.getPersonalTasks();
         const index = tasks.findIndex(t => t.id === task.id);
         if (index !== -1) tasks[index] = task;
         else tasks.push(task);
         await this.storage.saveData('personal_tasks', tasks);
         AppLogger.info(`ProjectEngine: Tâche personnelle ${task.id} sauvegardée.`);
+        return task;
     }
 
     async deletePersonalTask(id) {
@@ -252,12 +340,14 @@ export class ProjectEngine {
     }
 
     async saveGoal(goal) {
+        if (!goal.id) goal.id = `goal_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const goals = await this.getGoals();
         const index = goals.findIndex(g => g.id === goal.id);
         if (index !== -1) goals[index] = goal;
         else goals.push(goal);
         await this.storage.saveData('goals', goals);
         AppLogger.info(`ProjectEngine: Objectif ${goal.id} sauvegardé.`);
+        return goal;
     }
 
     async deleteGoal(id) {

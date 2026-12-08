@@ -5,6 +5,7 @@
     { "id": "res_tryhackme", "name": "TryHackMe", "url": "https://tryhackme.com" },
     { "id": "res_cisco", "name": "Cisco Networking Academy", "url": "https://www.netacad.com" },
     { "id": "res_linuxjourney", "name": "Linux Journey", "url": "https://linuxjourney.com" },
-    { "id": "res_github", "name": "GitHub Skills", "url": "https://skills.github.com" }
+    { "id": "res_github", "name": "GitHub Skills", "url": "https://skills.github.com" },
+    { "id": "res_learn_arduino", "name": "Learn Arduino 3D (Simulateur & Leçons IoT)", "url": "https://learn-arduino-red.vercel.app/fr/#board" }
   ]
 }
