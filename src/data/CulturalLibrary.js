@@ -3,12 +3,12 @@
  * organisée par grands thèmes + 5 incontournables + 5 questions d'entrée.
  */
 export const CULTURE_THEMES = [
-    { key: 'humain', icon: '🧠', title: "L'être humain", subtitle: 'Cerveau, conscience, émotions, mémoire, psychologie' },
-    { key: 'existence', icon: '🌍', title: "L'existence", subtitle: 'Vie, mort, bonheur, liberté, identité, sens de la vie' },
-    { key: 'connaissance', icon: '🔬', title: 'La connaissance', subtitle: 'Intelligence, vérité, science, croyances, perception' },
-    { key: 'societe', icon: '🏛️', title: 'La société', subtitle: 'Cultures, civilisation, pouvoir, relations humaines, anthropologie' },
-    { key: 'univers', icon: '🌌', title: "L'univers", subtitle: "Physique, cosmologie, origine de la vie, temps et espace" },
-    { key: 'futur', icon: '🤖', title: 'Le futur', subtitle: "Intelligence artificielle, transhumanisme, génétique, évolution de l'humanité" }
+    { key: 'humain', icon: 'bi-person-heart', title: "L'être humain", subtitle: 'Cerveau, conscience, émotions, mémoire, psychologie' },
+    { key: 'existence', icon: 'bi-compass', title: "L'existence", subtitle: 'Vie, mort, bonheur, liberté, identité, sens de la vie' },
+    { key: 'connaissance', icon: 'bi-lightbulb', title: 'La connaissance', subtitle: 'Intelligence, vérité, science, croyances, perception' },
+    { key: 'societe', icon: 'bi-bank', title: 'La société', subtitle: 'Cultures, civilisation, pouvoir, relations humaines, anthropologie' },
+    { key: 'univers', icon: 'bi-stars', title: "L'univers", subtitle: "Physique, cosmologie, origine de la vie, temps et espace" },
+    { key: 'futur', icon: 'bi-cpu', title: 'Le futur', subtitle: "Intelligence artificielle, transhumanisme, génétique, évolution de l'humanité" }
 ];
 
 export const DEFAULT_CULTURE_RESOURCES = [

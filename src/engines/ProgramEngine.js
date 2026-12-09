@@ -391,7 +391,7 @@ export class ProgramEngine {
                     match = await this.engines.languageEngine.saveLanguage({
                         id: `lang_prog_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                         name: langName,
-                        icon: '🌍',
+                        icon: '',
                         level: 'Débutant / Intermédiaire',
                         goal: obj.description || `Objectif du programme (${formatDateLabelFr(deadline)})`,
                         plan: {
@@ -584,10 +584,10 @@ export class ProgramEngine {
                                 ? Math.round(cert.progress)
                                 : (modTotal > 0 ? Math.round((modDone / modTotal) * 100) : 0));
                         countLabel = cert.status === 'completed'
-                            ? 'Validée ✅'
+                            ? 'Validée'
                             : (modTotal > 0 ? `${modDone}/${modTotal} mod.` : `${progressPercent}%`);
                     } else {
-                        countLabel = obj.manualCompleted ? 'Fait ✅' : 'À faire';
+                        countLabel = obj.manualCompleted ? 'Fait' : 'À faire';
                     }
                 }
             } else if (obj.section === 'academic_project') {
@@ -608,7 +608,7 @@ export class ProgramEngine {
                         if (chosenIdea) liveDescription = `Sujet validé : ${chosenIdea.title}`;
                     }
                 } else {
-                    countLabel = obj.manualCompleted ? 'Fait ✅' : `${progressPercent}%`;
+                    countLabel = obj.manualCompleted ? 'Fait' : `${progressPercent}%`;
                 }
             } else if (obj.section === 'academic_subject') {
                 const sub = subjects.find(s => s && (s.id === obj.targetId || normText(s.name || s.title) === normText(obj.title)));
@@ -625,7 +625,7 @@ export class ProgramEngine {
                         countLabel = sub.credits ? `${sub.credits} crédits` : 'En cours';
                     }
                 } else {
-                    countLabel = obj.manualCompleted ? 'Fait ✅' : 'En cours';
+                    countLabel = obj.manualCompleted ? 'Fait' : 'En cours';
                 }
             } else if (obj.section === 'languages') {
                 const lang = languages.find(l => l && (l.id === obj.targetId || normText(obj.title).includes(normText(l.name))));
@@ -636,7 +636,7 @@ export class ProgramEngine {
                     progressPercent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
                     countLabel = `${doneCount}/${totalCount} piliers`;
                 } else {
-                    countLabel = obj.manualCompleted ? 'Fait ✅' : 'Actif';
+                    countLabel = obj.manualCompleted ? 'Fait' : 'Actif';
                 }
             } else if (obj.section === 'life_book') {
                 if (obj.linkAllOfType) {
@@ -654,9 +654,9 @@ export class ProgramEngine {
                             ? 100
                             : (book.totalPages > 0 ? Math.round(((book.pagesRead || 0) / book.totalPages) * 100)
                                 : (book.totalChapters > 0 ? Math.round(((book.chaptersRead || 0) / book.totalChapters) * 100) : 0));
-                        countLabel = book.status === 'finished' ? 'Lu ✅' : `${progressPercent}%`;
+                        countLabel = book.status === 'finished' ? 'Lu' : `${progressPercent}%`;
                     } else {
-                        countLabel = obj.manualCompleted ? 'Lu ✅' : 'À lire';
+                        countLabel = obj.manualCompleted ? 'Lu' : 'À lire';
                     }
                 }
             } else if (obj.section === 'life_habit') {
@@ -664,10 +664,10 @@ export class ProgramEngine {
                 if (habit) {
                     progressPercent = habit.completedToday ? 100 : (Number(habit.streak) > 0 ? Math.min(90, habit.streak * 15) : 0);
                     countLabel = habit.completedToday
-                        ? `Fait (${habit.streak || 1}j 🔥)`
+                        ? `Fait (${habit.streak || 1}j de série)`
                         : `Série ${habit.streak || 0}j`;
                 } else {
-                    countLabel = obj.manualCompleted ? 'Fait ✅' : 'Quotidien';
+                    countLabel = obj.manualCompleted ? 'Fait' : 'Quotidien';
                 }
             } else if (obj.section === 'daily_steps') {
                 const perso = checkIn.personalStep || { done: false };
@@ -676,7 +676,7 @@ export class ProgramEngine {
                 totalCount = 2;
                 progressPercent = Math.round((doneCount / 2) * 100);
                 countLabel = `${doneCount}/2 pas`;
-                liveDescription = `👤 Perso: ${perso.done ? '✅ Fait' : '⏳ À faire'} · 💼 Pro: ${pro.done ? '✅ Fait' : '⏳ À faire'}`;
+                liveDescription = `Perso: ${perso.done ? 'Fait' : 'À faire'} · Pro: ${pro.done ? 'Fait' : 'À faire'}`;
             } else {
                 // bureau_goal (objectif libre / jalons)
                 const goal = goals.find(g => g && (g.id === obj.targetId || normText(g.title) === normText(obj.title)));
@@ -694,7 +694,7 @@ export class ProgramEngine {
                     progressPercent = Math.round((doneMs / obj.milestones.length) * 100);
                     countLabel = `${doneMs}/${obj.milestones.length} jalons`;
                 } else {
-                    countLabel = obj.manualCompleted ? 'Atteint ✅' : `${progressPercent}%`;
+                    countLabel = obj.manualCompleted ? 'Atteint' : `${progressPercent}%`;
                 }
             }
 

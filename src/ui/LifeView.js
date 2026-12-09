@@ -394,12 +394,12 @@ export class LifeView {
             <div class="life-culture-controls">
                 <div class="life-culture-filters">
                     <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'all' ? 'active' : ''}" data-filter="all">Tous (${cultureResources.length})</button>
-                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'featured' ? 'active' : ''}" data-filter="featured">⭐ Incontournables (5)</button>
-                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'fav' ? 'active' : ''}" data-filter="fav">★ Favoris (${favCount})</button>
-                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'en' ? 'active' : ''}" data-filter="en">🇬🇧 Anglais (EN)</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'featured' ? 'active' : ''}" data-filter="featured"><i class="bi bi-award-fill"></i> Incontournables (5)</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'fav' ? 'active' : ''}" data-filter="fav"><i class="bi bi-star-fill"></i> Favoris (${favCount})</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'en' ? 'active' : ''}" data-filter="en"><i class="bi bi-translate"></i> Anglais (EN)</button>
                     ${cultureThemes.map(t => `
                         <button type="button" class="life-culture-filter-btn ${this.cultureFilter === t.key ? 'active' : ''}" data-filter="${escapeHtml(t.key)}" title="${escapeHtml(t.subtitle)}">
-                            ${escapeHtml(t.icon)} ${escapeHtml(t.title)}
+                            <i class="bi ${escapeHtml(t.icon)}"></i> ${escapeHtml(t.title)}
                         </button>
                     `).join('')}
                 </div>
@@ -417,9 +417,9 @@ export class LifeView {
                         <div class="life-culture-item ${res.explored ? 'is-explored' : ''}" data-res-id="${escapeHtml(res.id)}">
                             <div class="life-culture-item-top">
                                 <div class="life-culture-badges">
-                                    ${themeObjs.map(t => `<span class="life-culture-theme-badge">${escapeHtml(t.icon)} ${escapeHtml(t.title)}</span>`).join('')}
+                                    ${themeObjs.map(t => `<span class="life-culture-theme-badge"><i class="bi ${escapeHtml(t.icon)}"></i> ${escapeHtml(t.title)}</span>`).join('')}
                                     <span class="life-culture-lang-badge ${/en/i.test(res.lang) ? 'is-en' : 'is-fr'}">${escapeHtml(res.lang || 'FR')}</span>
-                                    ${res.featured ? '<span class="life-culture-star-badge">⭐ Incontournable</span>' : ''}
+                                    ${res.featured ? '<span class="life-culture-star-badge"><i class="bi bi-award-fill"></i> Incontournable</span>' : ''}
                                 </div>
                                 <button type="button" class="btn-culture-fav life-kpi-action-btn ${res.favorite ? 'active' : ''}" data-id="${escapeHtml(res.id)}" title="Marquer en favori">
                                     <i class="bi ${res.favorite ? 'bi-star-fill' : 'bi-star'}"></i>
@@ -436,7 +436,7 @@ export class LifeView {
                                     ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="life-culture-open-btn"><i class="bi bi-box-arrow-up-right"></i> Ouvrir le site</a>`
                                     : ''}
                                 <button type="button" class="btn-culture-explored life-pill-btn ${res.explored ? 'active' : ''}" data-id="${escapeHtml(res.id)}">
-                                    ${res.explored ? '✓ Exploré' : 'Marquer exploré'}
+                                    ${res.explored ? '<i class="bi bi-check2"></i> Exploré' : 'Marquer exploré'}
                                 </button>
                                 ${res.custom ? `<button type="button" class="btn-culture-delete life-kpi-action-btn danger" data-id="${escapeHtml(res.id)}" title="Supprimer ce site"><i class="bi bi-trash"></i></button>` : ''}
                             </div>

@@ -443,7 +443,7 @@ export class DesktopView {
                             if (this.app.quickCompanion && this.app.quickCompanion.refresh) {
                                 await this.app.quickCompanion.refresh();
                             }
-                            alert(`🎯 Programme planifié dans ton Programme d'aujourd'hui :\n\n${res.message}`);
+                            alert(`Programme planifié dans ton Programme d'aujourd'hui :\n\n${res.message}`);
                         } else {
                             alert(res?.reason || "Créneaux libres insuffisants pour placer le programme aujourd'hui.");
                         }
@@ -528,7 +528,7 @@ export class DesktopView {
                 const file = e.target.files && e.target.files[0];
                 if (!file) return;
 
-                if (confirm("⚠️ Attention : l'importation va remplacer vos données actuelles par celles de la sauvegarde. Voulez-vous continuer ?")) {
+                if (confirm("Attention : l'importation va remplacer vos données actuelles par celles de la sauvegarde. Voulez-vous continuer ?")) {
                     const reader = new FileReader();
                     reader.onload = async (event) => {
                         try {
