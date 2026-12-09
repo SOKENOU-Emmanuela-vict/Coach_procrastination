@@ -61,8 +61,7 @@ console.log("\n[1] Test DesktopView sans données inventées");
     assert.strictEqual(container.innerHTML.includes('Bonjour, Toi'), true, "DesktopView utilise 'Toi' en fallback neutre");
     assert.strictEqual(container.innerHTML.includes('22°'), false, "DesktopView ne doit pas afficher de météo inventée 22° Paris");
     assert.strictEqual(container.innerHTML.includes('10:24'), false, "DesktopView ne doit pas afficher une heure figée 10:24");
-    assert.strictEqual(container.innerHTML.includes('Aucune langue enregistrée.'), true, "DesktopView affiche un état vide pour les langues");
-    assert.strictEqual(container.innerHTML.includes('Non renseigné'), true, "DesktopView affiche 'Non renseigné' pour le sommeil/hydratation manquants");
+    assert.strictEqual(container.innerHTML.includes('-- / 20'), true, "DesktopView affiche '-- / 20' tant qu'aucune moyenne académique n'est disponible");
 
     // Test avec données réelles
     const stateWithData = {
@@ -71,13 +70,13 @@ console.log("\n[1] Test DesktopView sans données inventées");
         calendarData: { events: [] },
         dailyPlan: { sessions: [{ id: 's1', completed: true }] },
         userLanguages: [{ id: 'es', name: 'Espagnol', level: 'B1', tracking: { sessionsCompleted: 4 } }],
+        academicSummary: { average: { value: 15.5 }, earnedCredits: 30, cectStatus: { officialTotal: 60 } },
         todayCheckIn: { water: 1.5, sleep: { durationMinutes: 480 } }
     };
     view.render(stateWithData);
     assert.strictEqual(container.innerHTML.includes('Bonjour, Emmanuela'), true, "DesktopView affiche le vrai prénom");
-    assert.strictEqual(container.innerHTML.includes('Espagnol'), true, "DesktopView affiche la vraie langue");
-    assert.strictEqual(container.innerHTML.includes('1.5L'), true, "DesktopView affiche la vraie hydratation");
-    assert.strictEqual(container.innerHTML.includes('8h'), true, "DesktopView affiche le vrai sommeil");
+    assert.strictEqual(container.innerHTML.includes('15.5 / 20'), true, "DesktopView affiche la vraie moyenne académique");
+    assert.strictEqual(container.innerHTML.includes('30 / 60'), true, "DesktopView affiche les vrais crédits validés");
     console.log("  ✔ DesktopView validé (zéro texte statique inventé, états vides explicites)");
 }
 

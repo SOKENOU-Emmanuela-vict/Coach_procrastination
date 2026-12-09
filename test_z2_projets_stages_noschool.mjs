@@ -169,7 +169,7 @@ async function runTests() {
     await projectEngine.saveProject(proj1);
     await projectEngine.saveProject(stage1);
 
-    const savedList = await projectEngine.getProjects();
+    const savedList = (await projectEngine.getProjects()).filter(p => p.id !== 'proj_grand_programme_2026');
     assert(savedList.length === 2, "10. Deux projets/stages sauvegardés");
 
     // Mise à jour sans toucher subjectId

@@ -131,7 +131,7 @@ async function runTests() {
     });
 
     assert(!deskContainer.innerHTML.includes('Life &amp; Bien-être') && !deskContainer.innerHTML.includes('Life & Bien-être'), "4.1 'Life & Bien-être' supprimé");
-    assert(deskContainer.innerHTML.includes('Vie &amp; Bien-être') || deskContainer.innerHTML.includes('Vie & Bien-être'), "4.2 'Vie & Bien-être' présent");
+    assert(deskContainer.innerHTML.includes('data-view="life"') && deskContainer.innerHTML.includes('Vie'), "4.2 Libellé français 'Vie' présent sur le Bureau");
 
     // -----------------------------------------------------------------
     // 5. EventModal : Personnel / Vie

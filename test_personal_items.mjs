@@ -17,7 +17,7 @@ async function runTests() {
     
     await engine.saveProject(p1);
     
-    let projects = await engine.getProjects();
+    let projects = (await engine.getProjects()).filter(p => p.id !== 'proj_grand_programme_2026');
     assert.strictEqual(projects.length, 1);
     assert.strictEqual(projects[0].progress, 50);
 
@@ -35,9 +35,9 @@ async function runTests() {
     await engine.saveBook(b1);
     
     let books = await engine.getBooks();
-    assert.strictEqual(books.length, 1);
-    assert.strictEqual(books[0].title, 'Clean Code');
-    assert.strictEqual(books[0].status, 'finished');
+    const savedBook = books.find(b => b.title === 'Clean Code');
+    assert(savedBook, "Livre 'Clean Code' sauvegardé");
+    assert.strictEqual(savedBook.status, 'finished');
 
     // 3. Tâches perso
     let t1 = new PersonalTask({ title: 'Faire les courses', category: 'errands', estimatedMinutes: 45 });
@@ -51,8 +51,8 @@ async function runTests() {
     assert.strictEqual(tasks[0].title, 'Faire les courses');
 
     // Vérifier les listes indépendantes
-    assert.strictEqual((await engine.getProjects()).length, 1);
-    assert.strictEqual((await engine.getBooks()).length, 1);
+    assert.strictEqual((await engine.getProjects()).filter(p => p.id !== 'proj_grand_programme_2026').length, 1);
+    assert((await engine.getBooks()).some(b => b.title === 'Clean Code'));
     assert.strictEqual((await engine.getPersonalTasks()).length, 1);
     
     // Deletion

@@ -299,8 +299,8 @@ async function runTests() {
     proactiveApp.state.lastCoachReminder = "Rappel : réviser le cours de Maths.";
     desktopView.render(proactiveApp.state);
 
-    check(desktopContainer.innerHTML.includes('Rappels du coach'), "Le bloc Rappels du coach est présent dans le HTML du Bureau");
-    check(desktopContainer.innerHTML.includes('Rappel : réviser le cours de Maths.'), "Le dernier rappel du coach est affiché dans le bloc");
+    check(desktopContainer.innerHTML.includes('Le Coach') && desktopContainer.innerHTML.includes('bureau-coach-bubble'), "La carte Le Coach est présente dans le HTML du Bureau");
+    check(desktopContainer.innerHTML.includes('Rappel : réviser le cours de Maths.'), "Le dernier rappel du coach est affiché dans la bulle Coach");
     check(!desktopContainer.innerHTML.includes('data-view="dashboard"'), "Tableau de bord absent du menu du Bureau");
     check(!desktopContainer.innerHTML.includes('data-view="weekly"'), "Hebdo absent du menu du Bureau");
 

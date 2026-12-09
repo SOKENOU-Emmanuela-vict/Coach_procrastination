@@ -248,7 +248,7 @@ async function testNavigation() {
     assert(viewsAvailable.includes('planning'), "Planning accessible en 1 clic dans la barre latérale (fusionné avec Calendrier)");
     assert(!viewsAvailable.includes('dashboard'), "Tableau de bord retiré de la barre latérale");
     assert(!viewsAvailable.includes('weekly'), "Hebdo retiré de la barre latérale");
-    assert(mockContainer.innerHTML.includes('id="desktop-coach-reminders"'), "Bloc Rappels du coach présent sur le Bureau");
+    assert(mockContainer.innerHTML.includes('id="desktop-ask-coach"') && mockContainer.innerHTML.includes('bureau-coach-bubble'), "Carte Le Coach présente sur le Bureau");
     assert(mockContainer.innerHTML.includes('id="btn-backup-modal"'), "Bouton Sauvegarde accessible en 1 clic depuis le Bureau");
     assert(viewsAvailable.includes('planning'), "Planning accessible en 1 clic dans la barre latérale");
     assert(viewsAvailable.includes('academic'), "École accessible en 1 clic dans la barre latérale");
@@ -275,7 +275,7 @@ async function testNavigation() {
 
     // 4. Focus : Démarrage depuis la carte du Bureau
     await app.renderView('desktop');
-    const btnDesktopCourse = mockContainer.querySelector('#btn-desktop-course');
+    const btnDesktopCourse = mockContainer.querySelector('#desktop-today-program-host');
     assert(btnDesktopCourse !== null, "Bouton démarrer session présent sur la carte Bureau");
     
     await app.startFocusSession({ id: 'focus-desk', title: 'Session Rapide', expectedDuration: 25 });

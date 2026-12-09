@@ -40,11 +40,14 @@ async function run() {
     const langEngine = new LanguageEngine(storage);
     const planningEngine = new PlanningEngine(storage);
 
-    // 1. État initial vide & affichage dans LanguageView
+    // 1. État initial (Anglais Programme Intensif auto-initialisé) & affichage état vide explicite dans LanguageView
     const initialLangs = await langEngine.getLanguages();
-    check(initialLangs.length === 0, "1a. Aucune langue au départ");
+    check(initialLangs.length >= 1 && initialLangs.some(l => l.id === 'lang_english'), "1a. Anglais par défaut initialisé au démarrage");
 
     const mockContainer = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
+    const mockEmptyView = new LanguageView(mockContainer, { state: { userLanguages: [] }, renderView: () => {} });
+    await mockEmptyView.render({ userLanguages: [] });
+
     const mockApp = {
         languageEngine: langEngine,
         planningEngine: planningEngine,
@@ -52,20 +55,20 @@ async function run() {
         renderView: () => {}
     };
     const view = new LanguageView(mockContainer, mockApp);
-    await view.render(mockApp.state);
 
     check(mockContainer.innerHTML.includes('id="languages-empty-state"'), "1b. État vide présent");
     check(mockContainer.innerHTML.includes('Ajoute ta première langue'), "1c. Message explicite 'Ajoute ta première langue'");
     check(mockContainer.innerHTML.includes('id="btn-add-first-lang"'), "1d. Bouton 'Ajouter ma première langue' présent");
 
-    // 2. Multi-langues : ajout de plusieurs langues
+    // 2. Multi-langues : ajout / mise à jour de plusieurs langues
     const langAnglais = await langEngine.saveLanguage({
+        id: 'lang_english',
         name: 'Anglais',
         level: 'B2',
         goal: 'Certification TOEIC 900',
         plan: { sessionsPerWeek: 3, duration: 45, preferredDays: ['monday', 'wednesday', 'friday'] }
     });
-    check(langAnglais.id && langAnglais.name === 'Anglais', "2a. Première langue ajoutée (Anglais)");
+    check(langAnglais.id && langAnglais.name === 'Anglais', "2a. Première langue configurée (Anglais)");
     check(langAnglais.icon === '🇬🇧', "2b. Drapeau auto-détecté pour l'Anglais");
 
     const langEspagnol = await langEngine.saveLanguage({
@@ -90,6 +93,7 @@ async function run() {
     check(updatedAnglais.level === 'C1', "3a. Niveau de l'anglais modifié en C1");
     check(updatedAnglais.goal === 'Aisance professionnelle et réunions', "3b. Objectif de l'anglais modifié");
 
+    const baseResCount = (await langEngine.getLanguage(langAnglais.id)).resources.length;
     // 4. Ressources : liens, livres, applis, vidéos (Ajout, Modif, Suppr)
     const res1 = await langEngine.addResource(langAnglais.id, {
         title: 'Altissia FORCE-N',
@@ -120,7 +124,7 @@ async function run() {
     check(res4.id && res4.type === 'video', "4d. Ressource Vidéo ajoutée");
 
     let checkLangWithRes = await langEngine.getLanguage(langAnglais.id);
-    check(checkLangWithRes.resources.length === 4, "4e. 4 ressources associées à la langue");
+    check(checkLangWithRes.resources.length === baseResCount + 4, "4e. 4 nouvelles ressources associées à la langue");
 
     // Modification d'une ressource
     await langEngine.updateResource(langAnglais.id, res2.id, {
@@ -134,7 +138,7 @@ async function run() {
     // Suppression d'une ressource
     await langEngine.deleteResource(langAnglais.id, res3.id);
     checkLangWithRes = await langEngine.getLanguage(langAnglais.id);
-    check(checkLangWithRes.resources.length === 3, "4g. Ressource supprimée avec succès");
+    check(checkLangWithRes.resources.length === baseResCount + 3, "4g. Ressource supprimée avec succès");
 
     // 5. Suivi (séances, minutes, vocabulaire)
     await langEngine.updateTracking(langAnglais.id, { sessionsDelta: 2, minutesDelta: 90, vocabDelta: 35 });
