@@ -18,7 +18,7 @@ export class CoachContextBuilder {
      *     gradeRequests: [...] } (absent = fonctionnalité non branchée, aucune règle « cours » n'est appliquée)
      * @returns {Object} Le snapshot de contexte
      */
-    static build({ userProfile, academicSummary, temporalEvents, availableSlots, availabilityDates, conflicts, analytics, projects, books, personalTasks, goals, currentDate, knowledge, chatHistory, options, courses, userLanguages, focusedMethodPlan, clearedScheduleResult }) {
+    static build({ userProfile, academicSummary, temporalEvents, availableSlots, availabilityDates, conflicts, analytics, projects, books, personalTasks, goals, currentDate, knowledge, chatHistory, options, courses, userLanguages, activeProgram, archivedPrograms, focusedMethodPlan, clearedScheduleResult }) {
         const resolvedDate = currentDate || new Date().toLocaleDateString('fr-CA');
         const context = {
             schemaVersion: 1,
@@ -30,6 +30,8 @@ export class CoachContextBuilder {
             personalTasks: personalTasks || [],
             goals: goals || [],
             userLanguages: Array.isArray(userLanguages) ? userLanguages : [],
+            activeProgram: activeProgram || null,
+            archivedPrograms: Array.isArray(archivedPrograms) ? archivedPrograms : [],
             planning: {
                 events: temporalEvents || [],
                 availableSlots: availableSlots || [],

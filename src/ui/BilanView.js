@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/html.js';
 import { Motion } from './motion.js';
+import { DEFAULT_INTENSIVE_PROGRAM_111H, ProgramEngine } from '../engines/ProgramEngine.js';
 
 export class BilanView {
     constructor(containerId, app) {
@@ -50,41 +51,40 @@ export class BilanView {
             ${emptyDayNotice}
         </div>
 
-        <!-- PROGRAMME INTENSIF 18 NOV - 25 DEC 2026 -->
+        <!-- PROGRAMME ACTIF DYNAMIQUE -->
+        ${(() => {
+            const activeProg = (this.app && this.app.state && this.app.state.activeProgram)
+                || new ProgramEngine().computeProgramSnapshot(DEFAULT_INTENSIVE_PROGRAM_111H, (this.app && this.app.state) || {}, new Date());
+            const colors = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
+            const dailyMin = activeProg.dailyTargetMinutes || activeProg.dailyScheduledMinutes || 0;
+            const badgeLine = activeProg.isDefaultSeed
+                ? 'Programme Intensif 18 Nov – 25 Déc 2026'
+                : `${activeProg.title} (${activeProg.startDateLabel || activeProg.startDate} – ${activeProg.endDateLabel || activeProg.endDate})`;
+            const headline = activeProg.totalPlannedHours > 0
+                ? `Progression Globale (${activeProg.totalPlannedHours}h • ${dailyMin >= 60 ? `${Math.round((dailyMin / 60) * 10) / 10}h` : `${dailyMin}m`}/jour)`
+                : `Progression Globale (${activeProg.avgCompletionPercent || 0}% • ${activeProg.objectives.length} objectif(s))`;
+            return `
         <div class="bilan-program-card" style="margin-top:1.25rem; padding:1.25rem; background:var(--bg-surface, #ffffff); border-radius:12px; border:1px solid var(--border-color, #e5e7eb); box-shadow:0 2px 8px rgba(0,0,0,0.04);">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem;">
                 <div>
-                    <span class="badge badge-primary" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.5px;">Programme Intensif 18 Nov – 25 Déc 2026</span>
-                    <h3 style="font-size:1.05rem; font-weight:700; margin:0.25rem 0 0 0; color:var(--text-primary);"><i class="bi bi-lightning-charge-fill" style="color:var(--accent-primary, #6366f1);"></i> Progression Globale (111h • 3h/jour)</h3>
+                    <span class="badge badge-primary" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.5px;">${escapeHtml(badgeLine)}</span>
+                    <h3 style="font-size:1.05rem; font-weight:700; margin:0.25rem 0 0 0; color:var(--text-primary);"><i class="bi bi-lightning-charge-fill" style="color:var(--accent-primary, #6366f1);"></i> ${escapeHtml(headline)}</h3>
                 </div>
                 <div style="text-align:right;">
-                    <span style="font-size:0.85rem; font-weight:600; color:var(--text-secondary);">37 jours • Objectif 25 déc</span>
+                    <span style="font-size:0.85rem; font-weight:600; color:var(--text-secondary);">${activeProg.totalDays} jours • J-${activeProg.daysRemaining}</span>
                 </div>
             </div>
-            
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem; margin-top:0.75rem;">
-                <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid #3b82f6;">
-                    <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">1. Formations (50m/j)</div>
-                    <strong style="font-size:0.85rem; color:var(--text-primary);">IoT, ML & Deep Learning</strong>
-                </div>
-                <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid #10b981;">
-                    <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">2. Grand Projet (45m/j)</div>
-                    <strong style="font-size:0.85rem; color:var(--text-primary);">6 Modules • Contexte Bénin</strong>
-                </div>
-                <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid #f59e0b;">
-                    <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">3. Anglais (45m/j)</div>
-                    <strong style="font-size:0.85rem; color:var(--text-primary);">A1 → A2 (Routine 4 Piliers)</strong>
-                </div>
-                <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid #8b5cf6;">
-                    <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">4. Lectures (25m/j)</div>
-                    <strong style="font-size:0.85rem; color:var(--text-primary);">6 Livres de Fond</strong>
-                </div>
-                <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid #ec4899;">
-                    <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">5. Deux Pas (15m/j)</div>
-                    <strong style="font-size:0.85rem; color:var(--text-primary);">1 Perso + 1 Pro quotidien</strong>
-                </div>
+                ${(activeProg.objectives || []).map((obj, idx) => `
+                    <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid ${colors[idx % colors.length]};">
+                        <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">${idx + 1}. ${escapeHtml(obj.sectionShortLabel)}${obj.dailyMinutes > 0 ? ` (${obj.dailyMinutes}m/j)` : ''}</div>
+                        <strong style="font-size:0.85rem; color:var(--text-primary);">${escapeHtml(obj.title)} · ${escapeHtml(obj.countLabel || `${obj.progressPercent}%`)}</strong>
+                    </div>
+                `).join('')}
             </div>
         </div>
+            `;
+        })()}
         `;
 
         if (isReadonly) {

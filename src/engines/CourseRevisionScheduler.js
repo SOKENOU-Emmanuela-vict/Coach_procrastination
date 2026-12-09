@@ -1,4 +1,5 @@
 import { Event } from '../models/Event.js';
+import { getProgramSectionMeta } from '../models/Program.js';
 import { parseLocalDate, toLocalDateStr, addDaysStr, timeToMinutes } from '../utils/dateUtils.js';
 
 /**
@@ -8,10 +9,11 @@ import { parseLocalDate, toLocalDateStr, addDaysStr, timeToMinutes } from '../ut
  * sans cours, soirée, mercredi ou week-end), sans collision avec les cours obligatoires ni le sommeil.
  */
 export class CourseRevisionScheduler {
-    constructor({ planningEngine, planningIntelligence = null, storage = null } = {}) {
+    constructor({ planningEngine, planningIntelligence = null, storage = null, programEngine = null } = {}) {
         this.planningEngine = planningEngine;
         this.planningIntelligence = planningIntelligence;
         this.storage = storage;
+        this.programEngine = programEngine;
     }
 
     _minutesToTime(min) {
@@ -210,14 +212,14 @@ export class CourseRevisionScheduler {
      * @param {Object} options
      * @param {string} [options.dateStr] - YYYY-MM-DD
      */
-    async scheduleDailyProgram180({ dateStr = null, replaceExisting = false } = {}) {
+    async scheduleDailyProgram180({ dateStr = null, replaceExisting = false, program = null } = {}) {
         if (!this.planningEngine) {
             return { success: false, scheduled: [], count: 0, message: "PlanningEngine non disponible" };
         }
 
         const targetDate = dateStr || toLocalDateStr(new Date());
 
-        const PROGRAM_BLOCKS = [
+        const DEFAULT_PROGRAM_BLOCKS = [
             {
                 key: 'formations',
                 title: "Formations Techniques (IoT / ML / DL)",
@@ -266,6 +268,37 @@ export class CourseRevisionScheduler {
                 notes: "Synthèse de la journée, pas personnel & pas professionnel (15 min)."
             }
         ];
+
+        const resolvedProgram = program || (this.programEngine ? await this.programEngine.getActiveProgram() : null);
+        const isCustomProgram = Boolean(resolvedProgram && !resolvedProgram.isDefaultSeed);
+        let PROGRAM_BLOCKS = DEFAULT_PROGRAM_BLOCKS;
+
+        if (isCustomProgram) {
+            const objsWithDuration = (resolvedProgram.objectives || []).filter(o => Number(o.dailyMinutes) > 0);
+            if (objsWithDuration.length === 0) {
+                return {
+                    success: false,
+                    scheduled: [],
+                    count: 0,
+                    totalMinutes: 0,
+                    reason: "Ce programme ne contient aucun objectif avec durée quotidienne (uniquement des jalons/échéances).",
+                    message: "Aucun bloc quotidien à planifier pour ce programme."
+                };
+            }
+            PROGRAM_BLOCKS = objsWithDuration.map((obj, idx) => {
+                const meta = getProgramSectionMeta(obj.section);
+                return {
+                    key: `pobj_${obj.id || idx}`,
+                    title: obj.title,
+                    duration: Math.max(5, Number(obj.dailyMinutes)),
+                    type: meta.eventType || 'objectif',
+                    priority: idx < 2 ? 'high' : 'medium',
+                    preferredStart: 480 + idx * 60,
+                    resourceLink: obj.resourceLink || null,
+                    notes: `${obj.description || meta.label} (${obj.dailyMinutes} min) • Programme : ${resolvedProgram.title}`
+                };
+            });
+        }
 
         // 1. Récupérer les événements existants de ce jour
         const allEvents = (await this.planningEngine.getEvents()) || [];
@@ -369,15 +402,17 @@ export class CourseRevisionScheduler {
         }
 
         const count = scheduled.length;
+        const plannedMin = PROGRAM_BLOCKS.reduce((acc, b) => acc + (Number(b.duration) || 0), 0);
+        const programLabel = isCustomProgram ? `"${resolvedProgram.title}"` : 'Programme 3h';
         const message = count > 0
-            ? `${count} session${count > 1 ? 's' : ''} du Programme 3h insérée${count > 1 ? 's' : ''} dans tes créneaux libres pour le ${targetDate}.`
-            : `Le Programme 3h est déjà entièrement positionné pour le ${targetDate} !`;
+            ? `${count} session${count > 1 ? 's' : ''} de ${programLabel} insérée${count > 1 ? 's' : ''} dans tes créneaux libres pour le ${targetDate}.`
+            : `${programLabel} est déjà entièrement positionné pour le ${targetDate} !`;
 
         return {
             success: true,
             scheduled,
             count,
-            totalMinutes: 180,
+            totalMinutes: plannedMin,
             message
         };
     }

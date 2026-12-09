@@ -400,3 +400,133 @@ export function parseClearAroundTimetableIntent(text, today = new Date()) {
         date: fmt(base)
     };
 }
+
+function inferProgramSectionFromText(chunkText) {
+    const n = norm(chunkText);
+    if (/\b(certif\w*|formation\w*|cisco|kaggle|nvidia|coursera|udemy|badge|mooc)\b/.test(n)) return 'academic_cert';
+    if (/\b(projet\w*|prototype|portfolio|application|site\s+web|github)\b/.test(n)) return 'academic_project';
+    if (/\b(langue\w*|anglais|espagnol|allemand|italien|japonais|chinois|arabe|english)\b/.test(n)) return 'languages';
+    if (/\b(livre\w*|lire|lecture\w*|roman\w*|book)\b/.test(n)) return 'life_book';
+    if (/\b(habitude\w*|sport|fitness|courir|meditat\w*|sommeil|routine\s+matinale)\b/.test(n)) return 'life_habit';
+    if (/\b(matiere\w*|cours|revision\w*|examen\w*|ecue|ue|algo\w*|reseau\w*|maths?|physique)\b/.test(n)) return 'academic_subject';
+    return 'bureau_goal';
+}
+
+function parseProgramObjectiveChunk(rawChunk, defaultEnd) {
+    let txt = String(rawChunk || '').trim();
+    if (!txt) return null;
+    let dailyMinutes = 0;
+    const minMatch = txt.match(/(\d+)\s*(?:min(?:utes?)?(?:\s*\/\s*j(?:our)?)?)\b/i);
+    const hrMatch = !minMatch ? txt.match(/(\d+)\s*(?:h(?:eures?)?(?:\s*\/\s*j(?:our)?)?)\b/i) : null;
+    if (minMatch) {
+        dailyMinutes = Math.max(0, parseInt(minMatch[1], 10) || 0);
+        txt = txt.replace(minMatch[0], ' ');
+    } else if (hrMatch) {
+        dailyMinutes = Math.max(0, (parseInt(hrMatch[1], 10) || 0) * 60);
+        txt = txt.replace(hrMatch[0], ' ');
+    }
+    const section = inferProgramSectionFromText(txt);
+    const title = txt
+        .replace(/^(?:un\s+|une\s+|des\s+|de\s+la\s+|du\s+|l\s*'|objectif\s*:?\s*)/i, '')
+        .replace(/[()]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!title || title.length < 2) return null;
+    return {
+        title,
+        section,
+        dailyMinutes,
+        deadline: defaultEnd || null
+    };
+}
+
+/**
+ * Détecte les commandes de création/ajout de programme et d'objectifs via le Coach :
+ * - « Crée un programme Janvier-Février du 2027-01-05 au 2027-02-28 avec certification Python 45 min/j et lire 2 livres »
+ * - « Ajoute l'objectif Espagnol 30 min/j à mon programme »
+ * - « Montre mes programmes archivés »
+ */
+export function parseProgramManagementIntent(text, today = new Date()) {
+    const raw = String(text || '').trim();
+    const t = norm(raw);
+    if (!t) return null;
+
+    const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const isoDates = [...raw.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map(m => m[1]);
+
+    const resolveMonthPair = () => {
+        const months = {
+            janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6,
+            juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12
+        };
+        const mPair = t.match(/\b(?:de|du)\s+([a-z]+)\s+(?:a|au|jusqu\s*a)\s+([a-z]+)\b/);
+        if (mPair && months[mPair[1]] && months[mPair[2]]) {
+            const m1 = months[mPair[1]];
+            const m2 = months[mPair[2]];
+            let y1 = base.getFullYear();
+            if (m1 < base.getMonth() + 1) y1 += 1;
+            const y2 = m2 < m1 ? y1 + 1 : y1;
+            const lastDay = new Date(y2, m2, 0).getDate();
+            return {
+                startDate: `${y1}-${pad(m1)}-01`,
+                endDate: `${y2}-${pad(m2)}-${pad(lastDay)}`
+            };
+        }
+        return null;
+    };
+
+    const isArchiveQuery = /\b(archives?|historique|anciens?\s+programmes?|quels?\s+programmes?)\b/.test(t)
+        && /\b(programmes?|montre|affiche|liste|voir|quels)\b/.test(t);
+    if (isArchiveQuery) {
+        return { action: 'list_programs' };
+    }
+
+    const isAddObj = /\b(ajout\w*|met\w*|rajout\w*|integr\w*)\b/.test(t)
+        && /\b(objectif\w*|but\w*)\b/.test(t)
+        && /\bprogramme\b/.test(t);
+    if (isAddObj) {
+        let objBody = raw
+            .replace(/^.*?(?:objectif\s*:?\s*)/i, '')
+            .replace(/\s+(?:dans|a|au)\s+(?:mon\s+)?programme.*$/i, '')
+            .trim();
+        if (!objBody) objBody = raw;
+        const parsed = parseProgramObjectiveChunk(objBody, null);
+        if (parsed) {
+            return { action: 'add_program_objective', objective: parsed };
+        }
+    }
+
+    const isCreateProg = /\b(cre\w*|nouveau|demarr\w*|lanc\w*|fais\s+un|mets\s+en\s+place)\b/.test(t)
+        && /\bprogramme\b/.test(t)
+        && !/\b(3\s*h|3\s*heures|programme\s+d\s*aujourd\s*hui)\b/.test(t);
+    if (isCreateProg) {
+        const monthPair = resolveMonthPair();
+        const startDate = isoDates[0] || (monthPair ? monthPair.startDate : fmt(base));
+        const endDate = isoDates[1] || (monthPair ? monthPair.endDate : fmt(new Date(base.getFullYear(), base.getMonth() + 1, base.getDate())));
+
+        let title = 'Nouveau Programme';
+        const mTitle = raw.match(/programme\s+(?:appele|nomme|intitule)?\s*[«"]?([^«"\n,]+?)[»"]?(?=\s+(?:du|de|avec|:|\b\d{4}-\d{2}-\d{2}\b)|$)/i);
+        if (mTitle && mTitle[1].trim().length >= 2) {
+            const cand = mTitle[1].trim();
+            title = /^programme\b/i.test(cand) ? cand : `Programme ${cand}`;
+        }
+
+        const withSplit = raw.split(/\bavec\b\s*:?\s*/i);
+        const objRawList = withSplit.length > 1
+            ? withSplit.slice(1).join(' ').split(/\s*(?:,|;|\bet\b|\+)\s*/i)
+            : [];
+        const objectives = objRawList
+            .map(ch => parseProgramObjectiveChunk(ch, endDate))
+            .filter(Boolean);
+
+        return {
+            action: 'create_program',
+            title,
+            startDate,
+            endDate,
+            objectives
+        };
+    }
+
+    return null;
+}

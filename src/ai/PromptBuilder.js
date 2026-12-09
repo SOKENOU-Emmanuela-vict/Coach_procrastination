@@ -118,7 +118,25 @@ export class PromptBuilder {
             sections.push("Aucun livre enregistré.");
         }
 
-        // 4.7 GOALS & TASKS
+        // 4.7 GOALS, PROGRAMS & TASKS
+        if (context.activeProgram) {
+            sections.push("\n=== PROGRAMME ACTIF & OBJECTIFS ===");
+            sections.push(JSON.stringify({
+                title: context.activeProgram.title,
+                startDate: context.activeProgram.startDate,
+                endDate: context.activeProgram.endDate,
+                daysRemaining: context.activeProgram.daysRemaining,
+                avgCompletionPercent: context.activeProgram.avgCompletionPercent,
+                objectives: (context.activeProgram.objectives || []).map(o => ({
+                    title: o.title,
+                    section: o.sectionShortLabel || o.section,
+                    route: o.routeLabel,
+                    dailyMinutes: o.dailyMinutes,
+                    progress: o.countLabel || `${o.progressPercent}%`
+                })),
+                archivedCount: Array.isArray(context.archivedPrograms) ? context.archivedPrograms.length : 0
+            }));
+        }
         if (context.goals && context.goals.length > 0) {
             sections.push("\n=== STRATEGIC GOALS ===");
             sections.push(JSON.stringify(context.goals));

@@ -277,9 +277,13 @@ export class QuickCompanion {
 
     _startClockLoop() {
         if (this.clockInterval) clearInterval(this.clockInterval);
+        if (typeof document === 'undefined') return;
         this.clockInterval = setInterval(() => {
             this._tick();
         }, 1000);
+        if (this.clockInterval && typeof this.clockInterval.unref === 'function') {
+            this.clockInterval.unref();
+        }
     }
 
     _tick() {

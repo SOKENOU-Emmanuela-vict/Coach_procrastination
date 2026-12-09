@@ -21,12 +21,14 @@ import { TimetableImportEngine, DEFAULT_GROUP } from '../engines/TimetableImport
 import { CourseProgressEngine } from '../engines/CourseProgressEngine.js';
 import { SubjectMatcher } from '../engines/SubjectMatcher.js';
 import { ExamRevisionPlanner } from '../ai/ExamRevisionPlanner.js';
-import { parseExamAnnouncement, parseGradeAnswer, parseGradeStatement, isNotYetAnswer, parseBookProgress, parsePersonalTaskCreation, parseTaskCompletion, parseItemUpdate, parseItemDeletion, parseCourseRevisionIntent, parseDailyProgramIntent, parseFocusedRevisionDayIntent, parseFocusedTimeOnly, parseClearAroundTimetableIntent } from '../ai/ChatIntentParser.js';
+import { parseExamAnnouncement, parseGradeAnswer, parseGradeStatement, isNotYetAnswer, parseBookProgress, parsePersonalTaskCreation, parseTaskCompletion, parseItemUpdate, parseItemDeletion, parseCourseRevisionIntent, parseDailyProgramIntent, parseFocusedRevisionDayIntent, parseFocusedTimeOnly, parseClearAroundTimetableIntent, parseProgramManagementIntent } from '../ai/ChatIntentParser.js';
+import { getProgramSectionMeta } from '../models/Program.js';
 import { DailySnapshotEngine } from '../engines/DailySnapshotEngine.js';
 import { CourseRevisionScheduler } from '../engines/CourseRevisionScheduler.js';
 import { StudyMethodPlanner } from '../engines/StudyMethodPlanner.js';
 import { NotificationService } from '../services/NotificationService.js';
 import { LanguageEngine } from '../engines/LanguageEngine.js';
+import { ProgramEngine, LEARNING_PROGRAMS_STORAGE_KEY } from '../engines/ProgramEngine.js';
 import { Event } from '../models/Event.js';
 import { EventModal } from '../ui/EventModal.js';
 import { QuickCompanion } from '../ui/QuickCompanion.js';
@@ -54,6 +56,12 @@ export class App {
         this.planningEngine.defaultStudyWindow = DEFAULT_STUDY_WINDOW;
         this.projectEngine = new ProjectEngine(storage);
         this.languageEngine = new LanguageEngine(storage);
+        this.programEngine = new ProgramEngine(storage, {
+            academicEngine: this.academicEngine,
+            projectEngine: this.projectEngine,
+            languageEngine: this.languageEngine,
+            scheduler: this.scheduler
+        });
         this.riskEngine = new RiskEngine(storage);
         this.snapshotEngine = new DailySnapshotEngine(storage);
         if (this.checkInEngine) this.checkInEngine.planningEngine = this.planningEngine;
@@ -68,7 +76,8 @@ export class App {
         this.courseRevisionScheduler = new CourseRevisionScheduler({
             planningEngine: this.planningEngine,
             planningIntelligence: this.planningIntelligence,
-            storage
+            storage,
+            programEngine: this.programEngine
         });
         this.studyMethodPlanner = new StudyMethodPlanner(this.planningEngine, storage, {
             nowProvider: () => this.getPedagogicalDateObject()
@@ -100,6 +109,9 @@ export class App {
             courseProgress: { items: [], bySubject: {}, upcomingSessions: [], lastImport: null },
             timetableStatus: null,
             userLanguages: [],
+            learningPrograms: [],
+            activeProgram: null,
+            archivedPrograms: [],
             calendarData: {
                 events: [],
                 availabilities: [],
@@ -707,6 +719,8 @@ export class App {
             personalTasks: await this.projectEngine.getPersonalTasks(),
             goals: await this.projectEngine.getGoals(),
             userLanguages: (this.state && this.state.userLanguages) || (this.languageEngine ? await this.languageEngine.getLanguages() : []),
+            activeProgram: (this.state && this.state.activeProgram) || null,
+            archivedPrograms: (this.state && this.state.archivedPrograms) || [],
             temporalEvents: temporalEvents,
             availableSlots: availableSlots,
             availabilityDates: availabilityDates,
@@ -2267,6 +2281,20 @@ export class App {
         if (this.languageEngine) {
             this.state.userLanguages = await this.languageEngine.getLanguages();
         }
+        if (this.scheduler && typeof this.scheduler.getHabits === 'function') {
+            this.state.userHabits = await this.scheduler.getHabits();
+        }
+        if (this.programEngine) {
+            const programs = await this.programEngine.getPrograms();
+            const pedaDate = this.getPedagogicalDateObject ? this.getPedagogicalDateObject() : new Date();
+            const active = programs.find(p => p.status === 'active') || null;
+            this.state.learningPrograms = programs.map(p => this.programEngine.computeProgramSnapshot(p, this.state, pedaDate));
+            this.state.activeProgram = active ? this.programEngine.computeProgramSnapshot(active, this.state, pedaDate) : null;
+            this.state.archivedPrograms = programs
+                .filter(p => p.status === 'archived')
+                .sort((a, b) => String(b.archivedAt || b.endDate || '').localeCompare(String(a.archivedAt || a.endDate || '')))
+                .map(p => this.programEngine.computeProgramSnapshot(p, this.state, pedaDate));
+        }
 
         // Activité réelle transmise au coach (bilans, exécution du jour, régularité)
         this.state.analytics = {
@@ -2457,6 +2485,110 @@ export class App {
         return updated;
     }
 
+    async _refreshAfterProgramChange() {
+        await this.refreshUserStats();
+        if (this.router && ['desktop', 'bilan', 'academic', 'languages', 'life'].includes(this.router.currentView)) {
+            await this.renderView(this.router.currentView);
+        }
+    }
+
+    async saveDynamicProgram(programData, { archivePrevious = true } = {}) {
+        if (!this.programEngine) return null;
+        let saved;
+        if (programData.id && (await this.programEngine.getPrograms()).some(p => p.id === programData.id)) {
+            saved = await this.programEngine.updateProgram(programData.id, programData, { syncTargets: true });
+        } else {
+            saved = await this.programEngine.createProgram(programData, { archivePrevious, syncTargets: true });
+        }
+        await this._refreshAfterProgramChange();
+        return saved;
+    }
+
+    async addObjectiveToProgram(programId, objectiveData) {
+        if (!this.programEngine) return null;
+        const updated = await this.programEngine.addObjective(programId, objectiveData, { syncTarget: true });
+        await this._refreshAfterProgramChange();
+        return updated;
+    }
+
+    async archiveProgramById(programId) {
+        if (!this.programEngine) return null;
+        const archived = await this.programEngine.archiveProgram(programId);
+        await this._refreshAfterProgramChange();
+        return archived;
+    }
+
+    async activateProgramById(programId) {
+        if (!this.programEngine) return null;
+        const activated = await this.programEngine.activateProgram(programId);
+        await this._refreshAfterProgramChange();
+        return activated;
+    }
+
+    async deleteProgramById(programId) {
+        if (!this.programEngine) return null;
+        await this.programEngine.deleteProgram(programId);
+        await this._refreshAfterProgramChange();
+        return true;
+    }
+
+    async _handleProgramChatCommand(progCmd) {
+        if (!this.programEngine || !progCmd) return '';
+        if (progCmd.action === 'list_programs') {
+            await this.refreshUserStats();
+            const active = this.state.activeProgram;
+            const archived = Array.isArray(this.state.archivedPrograms) ? this.state.archivedPrograms : [];
+            const lines = [];
+            if (active) {
+                lines.push(`**Programme actif :** ${active.title} (${active.startDate} → ${active.endDate}, ${active.objectives.length} objectif(s))`);
+                active.objectives.forEach(o => {
+                    lines.push(`• ${o.title} (${o.routeLabel}${o.dailyMinutes > 0 ? ` · ${o.dailyMinutes} min/j` : ''}) : ${o.countLabel || `${o.progressPercent}%`}`);
+                });
+            } else {
+                lines.push('Aucun programme actif actuellement.');
+            }
+            if (archived.length > 0) {
+                lines.push(`\n**Programmes archivés (${archived.length}) :**`);
+                archived.forEach(a => lines.push(`• ${a.title} (${a.startDate} → ${a.endDate}) — ${a.avgCompletionPercent || 0}% complété`));
+            } else {
+                lines.push('\nAucun programme archivé pour le moment.');
+            }
+            return lines.join('\n');
+        }
+
+        if (progCmd.action === 'add_program_objective' && progCmd.objective) {
+            const updated = await this.addObjectiveToProgram(null, progCmd.objective);
+            const meta = getProgramSectionMeta(progCmd.objective.section);
+            return `Objectif **« ${progCmd.objective.title} »** ajouté au programme **${updated.title}** et synchronisé dans la section **${meta.label}**`
+                + (progCmd.objective.dailyMinutes > 0 ? ` (${progCmd.objective.dailyMinutes} min/j planifiables).` : ` (suivi par échéance/jalons).`);
+        }
+
+        if (progCmd.action === 'create_program') {
+            const objs = (progCmd.objectives && progCmd.objectives.length > 0)
+                ? progCmd.objectives
+                : [{ title: `Objectif principal — ${progCmd.title}`, section: 'bureau_goal', dailyMinutes: 0, deadline: progCmd.endDate }];
+            const created = await this.saveDynamicProgram({
+                title: progCmd.title,
+                startDate: progCmd.startDate,
+                endDate: progCmd.endDate,
+                objectives: objs
+            }, { archivePrevious: true });
+            const routingLines = created.objectives.map(o => {
+                const meta = getProgramSectionMeta(o.section);
+                return `• **${o.title}** → envoyé dans **${meta.label}**${o.dailyMinutes > 0 ? ` (${o.dailyMinutes} min/j)` : ''}`;
+            });
+            return `Nouveau programme **« ${created.title} »** (${created.startDate} → ${created.endDate}) activé ! L'ancien programme a été archivé et consultable dans **Archives**.\n\n` + routingLines.join('\n');
+        }
+        return '';
+    }
+
+    async toggleProgramObjective(programId, objectiveId, milestoneId = null) {
+        if (!this.programEngine) return null;
+        const updated = await this.programEngine.toggleObjectiveMilestone(programId, objectiveId, milestoneId);
+        await this._refreshAfterProgramChange();
+        return updated;
+    }
+
     /**
      * Enregistre la note d'UNE évaluation (modèle par évaluation : la note de la matière en est déduite).
      * @param {Object} params - { assessmentId, score, isFinal = true, attemptNumber, feedback, dateEarned }
@@ -2624,7 +2756,8 @@ export class App {
             ? await storage.getAllKeys()
             : ['study_history', 'user_profile', 'daily_checkins', 'events', 'availabilities', 'academic_schedule',
                 'acad_years', 'acad_semesters', 'acad_subjects', 'acad_assessments', 'acad_grades',
-                'projects', 'user_habits', 'user_skills', 'chat_history', 'weekly_reviews', 'weekly_counters', 'last_coach_reminder'];
+                'projects', 'user_habits', 'user_skills', 'chat_history', 'weekly_reviews', 'weekly_counters', 'last_coach_reminder',
+                LEARNING_PROGRAMS_STORAGE_KEY];
         const exportData = { _meta: { app: 'coach_procrastination', format: 1, exportedAt: new Date().toISOString() } };
         for (const key of dbKeys) {
             const value = await storage.loadData(key);
@@ -3257,6 +3390,29 @@ export class App {
         }
 
         const nowObjForCmd = this.getPedagogicalDateObject();
+        const progCmd = this.programEngine ? parseProgramManagementIntent(text, nowObjForCmd) : null;
+        if (progCmd) {
+            try {
+                const reply = await this._handleProgramChatCommand(progCmd);
+                await this.chatHistoryEngine.saveMessage({
+                    role: 'assistant',
+                    content: reply,
+                    conversationId: 'default'
+                });
+                this.renderView('chat', { refresh: false });
+                return;
+            } catch (e) {
+                await this.chatHistoryEngine.saveMessage({
+                    role: 'assistant',
+                    content: "Je n'ai pas pu mettre à jour ton programme : " + e.message,
+                    conversationId: 'default',
+                    metadata: { error: true }
+                });
+                this.renderView('chat', { refresh: false });
+                return;
+            }
+        }
+
         const clearReq = parseClearAroundTimetableIntent(text, nowObjForCmd);
         const focusedReqEarly = !clearReq ? parseFocusedRevisionDayIntent(text, nowObjForCmd) : null;
         const timeOnlyEarly = (!clearReq && !focusedReqEarly) ? parseFocusedTimeOnly(text) : null;

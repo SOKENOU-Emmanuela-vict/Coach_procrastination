@@ -1,6 +1,8 @@
 import { escapeHtml } from '../utils/html.js';
 import { Motion } from './motion.js';
 import { DEFAULT_PROGRAM_ENGLISH } from '../engines/LanguageEngine.js';
+import { DEFAULT_INTENSIVE_PROGRAM_111H, ProgramEngine } from '../engines/ProgramEngine.js';
+import { ProgramModals } from './ProgramModals.js';
 
 export class DesktopView {
     constructor(containerId, app) {
@@ -8,6 +10,7 @@ export class DesktopView {
             ? document.getElementById(containerId)
             : (containerId || (typeof document !== 'undefined' ? document.getElementById('app-root') : null));
         this.app = app;
+        this.programModals = new ProgramModals(app);
     }
 
     render(state) {
@@ -42,48 +45,133 @@ export class DesktopView {
             ? this.app.languageEngine.getAllLanguagesSync()
             : ((state.userLanguages && state.userLanguages.length > 0) ? state.userLanguages : [DEFAULT_PROGRAM_ENGLISH]);
 
-        // Programme Intensif (18 nov - 25 déc 2026, 111h, 3h/j)
-        const targetEnd = new Date('2026-12-25T23:59:59');
-        const targetStart = new Date('2026-11-18T00:00:00');
-        const msPerDay = 1000 * 60 * 60 * 24;
-        const totalProgramDays = 37;
-        const totalProgramHours = 111;
-        const daysRemaining = Math.max(0, Math.ceil((targetEnd - pedaDate) / msPerDay));
-        const daysElapsed = Math.max(1, Math.min(37, Math.floor((pedaDate - targetStart) / msPerDay) + 1));
-        const progressDaysPercent = Math.min(100, Math.round((daysElapsed / totalProgramDays) * 100));
-
-        // Axe A : Certifications & Formations
-        const certList = Array.isArray(state.certifications) ? state.certifications : [];
-        const certDoneCount = certList.filter(c => c && c.status === 'completed').length;
-        const certTotalCount = certList.length || 4;
-
-        // Axe B : Grand Projet Innovant
-        const projectList = Array.isArray(state.projects) ? state.projects : [];
-        const grandProj = projectList.find(p => p.id === 'proj_grand_programme_2026') || null;
-        const chosenIdea = grandProj?.ideationStudies?.find(i => i.chosen);
-        const grandProjPhase = chosenIdea ? `Sujet validé : ${chosenIdea.title}` : "Phase 1 : Diagnostic & Choix (3 problèmes réels)";
-
-        // Axe C : Anglais A1 vers A2
-        const englishLang = userLanguages.find(l => l.id === 'lang_english' || /anglais|english/i.test(l.name)) || DEFAULT_PROGRAM_ENGLISH;
-        const englishPillars = englishLang.pillars || {
-            vocab: { title: "Vocabulaire", duration: 10, doneToday: false },
-            listening: { title: "Écoute", duration: 10, doneToday: false },
-            pronunciation: { title: "Prononciation", duration: 10, doneToday: false },
-            conversation: { title: "Conversation", duration: 15, doneToday: false }
-        };
-        const pilDoneCount = Object.values(englishPillars).filter(p => p && p.doneToday).length;
-
-        // Axe D : Livres de fond & Lectures
-        const bookList = Array.isArray(state.books) ? state.books : [];
-        const booksReadCount = bookList.filter(b => b.status === 'finished' || b.status === 'completed').length;
-        const totalBooksCount = bookList.length;
-
-        // Axe E : Deux Pas Quotidiens
-        const checkIn = state.todayCheckIn || {};
-        const personalStep = checkIn.personalStep || { action: '', expectedResult: '', done: false };
-        const professionalStep = checkIn.professionalStep || { action: '', expectedResult: '', done: false };
+        // Programme actif dynamique (ou repli déterministe vers le programme 111h si l'état n'a pas encore chargé les programmes)
+        const snapshotHelper = this.app.programEngine || new ProgramEngine(this.app.storage);
+        const hasProgramList = Array.isArray(state.learningPrograms) && state.learningPrograms.length > 0;
+        const activeProgram = hasProgramList
+            ? (state.activeProgram || null)
+            : snapshotHelper.computeProgramSnapshot(DEFAULT_INTENSIVE_PROGRAM_111H, { ...state, userLanguages }, pedaDate);
+        const archivedCount = Array.isArray(state.archivedPrograms) ? state.archivedPrograms.length : 0;
 
         const xpPercent = Math.min(100, ((state.userProfile?.gamification?.xp || 0) / (state.userProfile?.gamification?.nextLevelXp || 1000)) * 100);
+
+        const formatDailyLabel = (min) => {
+            if (!min || min <= 0) return 'Suivi par jalons & échéances';
+            const h = Math.floor(min / 60);
+            const m = min % 60;
+            const pretty = h > 0 ? (m > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`) : `${m} min`;
+            return `${pretty} / jour (${min} min)`;
+        };
+
+        const renderProgramCardHtml = () => {
+            if (!activeProgram) {
+                return `
+                    <div class="bureau-program-banner bureau-program-vertical card">
+                        <div class="bureau-program-header">
+                            <div class="bureau-program-title-wrap">
+                                <div class="bureau-program-badge">
+                                    <i class="bi bi-compass"></i> Aucun programme actif
+                                </div>
+                                <h2 class="bureau-program-title">Définis ton prochain programme</h2>
+                                <span class="bureau-program-meta">
+                                    Regroupe tes objectifs (École, Langues, Vie) avec tes dates et durées ; Learning OS synchronise chaque objectif dans sa section.
+                                </span>
+                            </div>
+                        </div>
+                        <div class="bureau-program-toolbar">
+                            <button type="button" id="btn-program-new" class="btn btn-primary btn-sm">
+                                <i class="bi bi-plus-lg"></i> Nouveau programme
+                            </button>
+                            <button type="button" id="btn-program-archives" class="btn btn-outline btn-sm">
+                                <i class="bi bi-archive"></i> Archives (${archivedCount})
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            const totalHrs = activeProgram.totalPlannedHours || 0;
+            const dailyMin = activeProgram.dailyTargetMinutes || activeProgram.dailyScheduledMinutes || 0;
+            const canPlan = (activeProgram.schedulableObjectivesCount || 0) > 0;
+            const badgeText = activeProgram.isDefaultSeed
+                ? `Programme Intensif · ${totalHrs || 111}h Total`
+                : (totalHrs > 0
+                    ? `Mon Programme · ${totalHrs}h Total`
+                    : `Mon Programme · ${activeProgram.objectives.length} objectif(s)`);
+            const planBtnLabel = dailyMin === 180
+                ? 'Planifier mes 3h aujourd\'hui'
+                : `Planifier (${dailyMin} min) aujourd'hui`;
+
+            const objectivesHtml = (activeProgram.objectives || []).map(obj => {
+                const tagSuffix = obj.dailyMinutes > 0
+                    ? `${obj.dailyMinutes} min/j`
+                    : (obj.deadlineLabel ? `Échéance ${obj.deadlineLabel}` : obj.sectionShortLabel);
+                const subText = obj.liveDescription || obj.description || obj.sectionLabel;
+                return `
+                    <div class="bureau-program-axis-card bureau-program-axis-row">
+                        <div class="bureau-program-axis-info">
+                            <div class="bureau-program-axis-top">
+                                <span class="bureau-program-axis-tag">
+                                    <i class="bi ${escapeHtml(obj.icon || 'bi-bullseye')}"></i>
+                                    ${escapeHtml(obj.axisTag)} · ${escapeHtml(tagSuffix)}
+                                </span>
+                                <span class="bureau-program-axis-count">${escapeHtml(obj.countLabel || `${obj.progressPercent || 0}%`)}</span>
+                            </div>
+                            <h4 class="bureau-program-axis-name">${escapeHtml(obj.title)}</h4>
+                            <p class="bureau-program-axis-desc">${escapeHtml(subText)}</p>
+                        </div>
+                        <div class="bureau-program-axis-actions">
+                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="${escapeHtml(obj.route || 'life')}">
+                                ${escapeHtml(obj.routeLabel || 'Voir')} &rarr;
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="bureau-program-banner bureau-program-vertical card">
+                    <div class="bureau-program-header">
+                        <div class="bureau-program-title-wrap">
+                            <div class="bureau-program-badge">
+                                <i class="bi bi-fire"></i> ${escapeHtml(badgeText)}
+                            </div>
+                            <h2 class="bureau-program-title">${escapeHtml(activeProgram.title)}</h2>
+                            <span class="bureau-program-meta">
+                                <strong>${escapeHtml(formatDailyLabel(dailyMin))}</strong> • J-${activeProgram.daysRemaining} (${activeProgram.daysElapsed} / ${activeProgram.totalDays} jours) • Avancement : ${activeProgram.avgCompletionPercent || 0}%
+                            </span>
+                        </div>
+                        <div class="bureau-program-action-wrap">
+                            ${canPlan ? `
+                                <button type="button" id="btn-desktop-plan-program" class="btn btn-primary bureau-btn-plan-prog" title="Placer automatiquement les objectifs quotidiens dans mes créneaux libres d'aujourd'hui">
+                                    <i class="bi bi-lightning-charge-fill"></i> ${escapeHtml(planBtnLabel)}
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <div class="bureau-program-toolbar">
+                        <button type="button" id="btn-program-new" class="btn btn-outline btn-sm" title="Créer un nouveau programme et archiver celui-ci">
+                            <i class="bi bi-plus-lg"></i> Nouveau programme
+                        </button>
+                        <button type="button" id="btn-program-edit" class="btn btn-outline btn-sm" title="Modifier les objectifs ou dates de ce programme">
+                            <i class="bi bi-pencil"></i> Modifier
+                        </button>
+                        <button type="button" id="btn-program-archives" class="btn btn-outline btn-sm" title="Consulter les programmes archivés ou en réactiver un">
+                            <i class="bi bi-archive"></i> Archives (${archivedCount})
+                        </button>
+                    </div>
+
+                    <div class="bureau-program-progress-bar" title="Progression du programme : Jour ${activeProgram.daysElapsed} sur ${activeProgram.totalDays}">
+                        <div class="bureau-program-progress-fill" style="width: ${activeProgram.progressDaysPercent}%;"></div>
+                    </div>
+
+                    <div class="bureau-program-axes-vertical">
+                        ${objectivesHtml}
+                    </div>
+                </div>
+            `;
+        };
 
         let html = `
 <div class="bureau" data-univers="bureau">
@@ -202,111 +290,8 @@ export class DesktopView {
             <!-- 2. AU-DESSUS DES RACCOURCIS : 2 COLONNES (PROGRAMME VERTICAL | PROGRAMME D'AUJOURD'HUI) -->
             <div class="bureau-two-cols bureau-grid-span-3">
 
-                <!-- COLONNE 1 : PROGRAMME DU 18 NOV AU 25 DÉC EN VERTICAL -->
-                <div class="bureau-program-banner bureau-program-vertical card">
-                    <div class="bureau-program-header">
-                        <div class="bureau-program-title-wrap">
-                            <div class="bureau-program-badge">
-                                <i class="bi bi-fire"></i> Programme Intensif · 111h Total
-                            </div>
-                            <h2 class="bureau-program-title">Programme du 18 Novembre au 25 Décembre 2026</h2>
-                            <span class="bureau-program-meta">
-                                <strong>3h / jour strict (180 min)</strong> • J-${daysRemaining} (${daysElapsed} / ${totalProgramDays} jours) • Objectifs concrets & vérifiables
-                            </span>
-                        </div>
-                        <div class="bureau-program-action-wrap">
-                            <button type="button" id="btn-desktop-plan-program" class="btn btn-primary bureau-btn-plan-prog" title="Placer automatiquement les 5 blocs (180 min) dans mes créneaux libres d'aujourd'hui">
-                                <i class="bi bi-lightning-charge-fill"></i> Planifier mes 3h aujourd'hui
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="bureau-program-progress-bar" title="Progression du programme : Jour ${daysElapsed} sur ${totalProgramDays}">
-                        <div class="bureau-program-progress-fill" style="width: ${progressDaysPercent}%;"></div>
-                    </div>
-
-                    <!-- 5 AXES EMPILÉS VERTICALEMENT -->
-                    <div class="bureau-program-axes-vertical">
-                        
-                        <!-- AXE A : Formations & Certifications -->
-                        <div class="bureau-program-axis-card bureau-program-axis-row">
-                            <div class="bureau-program-axis-info">
-                                <div class="bureau-program-axis-top">
-                                    <span class="bureau-program-axis-tag"><i class="bi bi-mortarboard"></i> Axe A · 50 min/j</span>
-                                    <span class="bureau-program-axis-count">${certDoneCount}/${certTotalCount}</span>
-                                </div>
-                                <h4 class="bureau-program-axis-name">Certifications & Formations</h4>
-                                <p class="bureau-program-axis-desc">Cisco IoT, Arduino 3D, Kaggle ML, NVIDIA DL PyTorch</p>
-                            </div>
-                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
-                                École &rarr;
-                            </button>
-                        </div>
-
-                        <!-- AXE B : Grand Projet Innovant -->
-                        <div class="bureau-program-axis-card bureau-program-axis-row">
-                            <div class="bureau-program-axis-info">
-                                <div class="bureau-program-axis-top">
-                                    <span class="bureau-program-axis-tag"><i class="bi bi-cpu"></i> Axe B · 45 min/j</span>
-                                    <span class="bureau-program-axis-count">6 Modules</span>
-                                </div>
-                                <h4 class="bureau-program-axis-name">Grand Projet Innovant</h4>
-                                <p class="bureau-program-axis-desc">${escapeHtml(grandProjPhase)}</p>
-                            </div>
-                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="academic">
-                                Projet &rarr;
-                            </button>
-                        </div>
-
-                        <!-- AXE C : Anglais A1 vers A2 -->
-                        <div class="bureau-program-axis-card bureau-program-axis-row">
-                            <div class="bureau-program-axis-info">
-                                <div class="bureau-program-axis-top">
-                                    <span class="bureau-program-axis-tag"><i class="bi bi-globe"></i> Axe C · 45 min/j</span>
-                                    <span class="bureau-program-axis-count">${pilDoneCount}/4 piliers</span>
-                                </div>
-                                <h4 class="bureau-program-axis-name">Anglais : A1 &rarr; A2</h4>
-                                <p class="bureau-program-axis-desc">Vocabulaire, Écoute, Répétition, Conversation</p>
-                            </div>
-                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="languages">
-                                Anglais &rarr;
-                            </button>
-                        </div>
-
-                        <!-- AXE D : Lectures & Dév Perso -->
-                        <div class="bureau-program-axis-card bureau-program-axis-row">
-                            <div class="bureau-program-axis-info">
-                                <div class="bureau-program-axis-top">
-                                    <span class="bureau-program-axis-tag"><i class="bi bi-book"></i> Axe D · 25 min/j</span>
-                                    <span class="bureau-program-axis-count">${booksReadCount}/${totalBooksCount} lus</span>
-                                </div>
-                                <h4 class="bureau-program-axis-name">Lectures & Dév. Perso</h4>
-                                <p class="bureau-program-axis-desc">${totalBooksCount > 0 ? `${totalBooksCount} livres au programme • 25 min/j` : 'Ajoutez vos livres dans Vie'}</p>
-                            </div>
-                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="life">
-                                Lectures &rarr;
-                            </button>
-                        </div>
-
-                        <!-- AXE E : Deux Pas Quotidiens -->
-                        <div class="bureau-program-axis-card bureau-program-axis-row">
-                            <div class="bureau-program-axis-info">
-                                <div class="bureau-program-axis-top">
-                                    <span class="bureau-program-axis-tag"><i class="bi bi-check2-circle"></i> Axe E · 15 min/j</span>
-                                    <span class="bureau-program-axis-count">${(personalStep.done ? 1 : 0) + (professionalStep.done ? 1 : 0)}/2 pas</span>
-                                </div>
-                                <h4 class="bureau-program-axis-name">Deux Pas Quotidiens</h4>
-                                <p class="bureau-program-axis-desc">
-                                    👤 Perso: ${personalStep.done ? '✅ Fait' : '⏳ À faire'} · 💼 Pro: ${professionalStep.done ? '✅ Fait' : '⏳ À faire'}
-                                </p>
-                            </div>
-                            <button type="button" class="bureau-program-axis-btn bureau-nav-item" data-view="bilan">
-                                Bilan &rarr;
-                            </button>
-                        </div>
-
-                    </div>
-                </div>
+                <!-- COLONNE 1 : PROGRAMME DYNAMIQUE ACTIF EN VERTICAL -->
+                ${renderProgramCardHtml()}
 
                 <!-- COLONNE 2 : PROGRAMME D'AUJOURD'HUI (COMPAGNON V1 INTÉGRÉ) -->
                 <div id="desktop-today-program-host" class="bureau-today-host"></div>
@@ -421,7 +406,31 @@ export class DesktopView {
             });
         });
 
-        // Planification automatique du Programme 3h (180 min)
+        // Gestionnaire de Programmes (Nouveau / Modifier / Archives)
+        const btnProgNew = this.container.querySelector('#btn-program-new');
+        const btnProgEdit = this.container.querySelector('#btn-program-edit');
+        const btnProgArchives = this.container.querySelector('#btn-program-archives');
+        if (btnProgNew) {
+            btnProgNew.addEventListener('click', () => {
+                Motion.buttonTap(btnProgNew);
+                this.programModals.openEditor(null);
+            });
+        }
+        if (btnProgEdit) {
+            btnProgEdit.addEventListener('click', () => {
+                Motion.buttonTap(btnProgEdit);
+                const cur = this.app.state?.activeProgram || DEFAULT_INTENSIVE_PROGRAM_111H;
+                this.programModals.openEditor(cur);
+            });
+        }
+        if (btnProgArchives) {
+            btnProgArchives.addEventListener('click', () => {
+                Motion.buttonTap(btnProgArchives);
+                this.programModals.openArchivesModal();
+            });
+        }
+
+        // Planification automatique du Programme actif
         const btnPlanProg = this.container.querySelector('#btn-desktop-plan-program');
         if (btnPlanProg) {
             btnPlanProg.addEventListener('click', async () => {
@@ -434,9 +443,9 @@ export class DesktopView {
                             if (this.app.quickCompanion && this.app.quickCompanion.refresh) {
                                 await this.app.quickCompanion.refresh();
                             }
-                            alert(`🎯 Programme Intensif (180 min) planifié dans ton Programme d'aujourd'hui :\n\n${res.message}`);
+                            alert(`🎯 Programme planifié dans ton Programme d'aujourd'hui :\n\n${res.message}`);
                         } else {
-                            alert(res?.reason || "Créneaux libres insuffisants pour placer les 180 min aujourd'hui.");
+                            alert(res?.reason || "Créneaux libres insuffisants pour placer le programme aujourd'hui.");
                         }
                     }
                 } catch (e) {

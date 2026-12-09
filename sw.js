@@ -1,4 +1,4 @@
-const CACHE_NAME = 'learning-os-v2.35';
+const CACHE_NAME = 'learning-os-v2.36';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -54,6 +54,7 @@ const ASSETS_TO_CACHE = [
   './src/engines/LearningGraphEngine.js',
   './src/engines/PlanningEngine.js',
   './src/engines/PlanningIntelligence.js',
+  './src/engines/ProgramEngine.js',
   './src/engines/ProjectEngine.js',
   './src/engines/ReflectionEngine.js',
   './src/engines/RiskEngine.js',
@@ -81,6 +82,7 @@ const ASSETS_TO_CACHE = [
   './src/models/Message.js',
   './src/models/PersonalTask.js',
   './src/models/PlanningIntent.js',
+  './src/models/Program.js',
   './src/models/Project.js',
   './src/models/ScheduleImportEntry.js',
   './src/models/Semester.js',
@@ -106,6 +108,7 @@ const ASSETS_TO_CACHE = [
   './src/ui/LifeView.js',
   './src/ui/motion.js',
   './src/ui/PlanningView.js',
+  './src/ui/ProgramModals.js',
   './src/ui/QuickCompanion.js',
   './src/ui/styles/companion.css',
   './src/ui/styles/main.css',
