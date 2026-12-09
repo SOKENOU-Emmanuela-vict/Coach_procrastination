@@ -353,6 +353,21 @@ export class StudyMethodPlanner {
                 }))
                 .filter(s => s.end > s.start);
 
+            if (laterSlots.length === 0 && winEndMin < 22 * 60) {
+                const blockedAfter = sameDay
+                    .filter(ev => !overlappingFlex.some(o => o.id === ev.id) && ev.startTime && ev.endTime)
+                    .map(ev => ({ start: timeToMinutes(ev.startTime), end: timeToMinutes(ev.endTime) }))
+                    .filter(b => b.start !== null && b.end !== null && b.end > winEndMin)
+                    .sort((a, b) => a.start - b.start);
+                let cur = winEndMin;
+                for (const b of blockedAfter) {
+                    if (b.start > cur) laterSlots.push({ start: cur, end: Math.min(22 * 60, b.start) });
+                    cur = Math.max(cur, b.end);
+                }
+                if (cur < 22 * 60) laterSlots.push({ start: cur, end: 22 * 60 });
+                laterSlots = laterSlots.filter(s => s.end > s.start);
+            }
+
             for (const ev of overlappingFlex) {
                 const dur = Math.max(15, (timeToMinutes(ev.endTime) - timeToMinutes(ev.startTime)) || ev.duration || 30);
                 let placed = false;

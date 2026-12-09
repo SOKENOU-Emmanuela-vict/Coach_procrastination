@@ -1070,3 +1070,17 @@
         justify-content: flex-start;
     }
 }
+
+.tt-preview-meta {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.tt-target-week {
+    display: inline-block;
+    width: auto;
+    font-weight: bold;
+}

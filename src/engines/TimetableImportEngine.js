@@ -447,13 +447,20 @@ export class TimetableImportEngine {
     selectGroup(preview, group, subjects = [], filiere = null, targetWeekStart = null) {
         const targetGroup = group || DEFAULT_GROUP;
         const anyGroup = preview.allEntries.some(e => e.group);
-        let own = preview.allEntries.filter(e => !anyGroup || TimetableImportEngine.matchesGroup(e.group, targetGroup));
+        const userFiliere = filiere || preview.filiere;
+        const matchingFiliere = anyGroup && userFiliere && preview.groupsFound
+            ? preview.groupsFound.find(g => TimetableImportEngine.matchesGroup(g, userFiliere))
+            : null;
+
+        let effectiveGroup = targetGroup;
+        if (matchingFiliere && (targetGroup === DEFAULT_GROUP || /^groupe\s*\d+$/i.test(String(targetGroup)))) {
+            effectiveGroup = matchingFiliere;
+        }
+
+        let own = preview.allEntries.filter(e => !anyGroup || TimetableImportEngine.matchesGroup(e.group, effectiveGroup));
 
         // Repli intelligent : si le groupe par défaut n'a rien donné mais que des filières existent, basculer sur la filière de l'étudiant si présente, sinon la première
-        let effectiveGroup = targetGroup;
         if (own.length === 0 && anyGroup && preview.groupsFound && preview.groupsFound.length > 0) {
-            const userFiliere = filiere || preview.filiere;
-            const matchingFiliere = userFiliere && preview.groupsFound.find(g => TimetableImportEngine.matchesGroup(g, userFiliere));
             if (matchingFiliere) {
                 effectiveGroup = matchingFiliere;
             } else if (targetGroup === DEFAULT_GROUP || targetGroup === 'Groupe 2') {
@@ -844,18 +851,23 @@ export class TimetableImportEngine {
                 const filiereRegex = new RegExp(`\\b(${filierePattern})\\b`, 'gi');
                 const matches = [...cellText.matchAll(filiereRegex)];
 
+                const hasCourseSignal = (s) => /\(\s*\d+\s*H?\s*\/\s*\d+\s*H?\s*\)/i.test(s)
+                    || /(?:^|\s)(?:M\.|Mme|Mr|Dr|Prof)\s+[A-ZÀ-ÖØ-Ý]/i.test(s);
+
                 if (matches.length === 0) {
-                    entries.push({
-                        dayLabel,
-                        startTime: defaultStart,
-                        endTime: defaultEnd,
-                        title: cellText,
-                        group: defaultGroup,
-                        rawText: cellText
-                    });
+                    if (hasCourseSignal(cellText)) {
+                        entries.push({
+                            dayLabel,
+                            startTime: defaultStart,
+                            endTime: defaultEnd,
+                            title: cellText,
+                            group: defaultGroup,
+                            rawText: cellText
+                        });
+                    }
                 } else {
                     const prefixText = cellText.slice(0, matches[0].index).trim();
-                    if (prefixText && prefixText.length > 3) {
+                    if (prefixText && prefixText.length > 3 && hasCourseSignal(prefixText)) {
                         entries.push({
                             dayLabel,
                             startTime: defaultStart,

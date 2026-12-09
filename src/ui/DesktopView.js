@@ -23,8 +23,8 @@ export class DesktopView {
         // Message du coach : première recommandation utile (hors simples créneaux libres)
         const insightsList = Array.isArray(state.coachInsights) ? state.coachInsights : [];
         const mainInsight = insightsList.find(r => r && r.message && r.title !== 'Créneau de disponibilité') || null;
-        const coachMessage = escapeHtml(mainInsight ? mainInsight.message : 'Salut ! Je suis là si tu as besoin d\'aide pour t\'organiser.').replace(/\n/g, '<br>');
         const rawReminder = state.lastCoachReminder || (mainInsight ? mainInsight.message : "Aucun rappel en attente. Tout est calme !");
+        const coachMessage = escapeHtml(mainInsight ? mainInsight.message : (state.lastCoachReminder || 'Salut ! Je suis là si tu as besoin d\'aide pour t\'organiser.')).replace(/\n/g, '<br>');
         const coachReminderText = escapeHtml(rawReminder).replace(/\n/g, '<br>');
 
         // Sommeil du bilan : { durationMinutes, quality }

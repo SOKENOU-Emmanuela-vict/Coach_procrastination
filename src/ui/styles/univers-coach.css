@@ -875,3 +875,155 @@
     gap: 0.5rem;
     justify-content: center;
 }
+
+/* BILAN PROGRAMME ACTIF & DEUX PAS DU JOUR */
+.bilan-program-card {
+    margin-top: 1.25rem;
+    padding: 1.25rem;
+    background: var(--bg-surface, #ffffff);
+    border-radius: 12px;
+    border: 1px solid var(--border-color, #e5e7eb);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.bilan-program-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 0.75rem;
+}
+
+.bilan-program-badge {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.bilan-program-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0.25rem 0 0 0;
+    color: var(--text-primary);
+}
+
+.bilan-program-icon {
+    color: var(--accent-primary, #6366f1);
+}
+
+.bilan-program-days-wrap {
+    text-align: right;
+}
+
+.bilan-program-days {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.bilan-program-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+.bilan-program-axis {
+    background: var(--bg-surface-alt, #f8f9fa);
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    border-left: 3px solid #3b82f6;
+}
+
+.bilan-axis-0 { border-left-color: #3b82f6; }
+.bilan-axis-1 { border-left-color: #10b981; }
+.bilan-axis-2 { border-left-color: #f59e0b; }
+.bilan-axis-3 { border-left-color: #8b5cf6; }
+.bilan-axis-4 { border-left-color: #ec4899; }
+.bilan-axis-5 { border-left-color: #06b6d4; }
+
+.bilan-program-axis-label {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+.bilan-program-axis-value {
+    font-size: 0.85rem;
+    color: var(--text-primary);
+}
+
+.bilan-steps-display-card {
+    margin-top: 1rem;
+    padding: 1rem;
+    background: var(--bg-surface-alt, #f8f9fa);
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #e5e7eb);
+}
+
+.bilan-steps-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    margin-bottom: 0.75rem;
+    color: var(--text-primary);
+}
+
+.bilan-step-row {
+    margin-bottom: 0.5rem;
+}
+
+.bilan-step-row-spaced {
+    margin-top: 0.5rem;
+}
+
+.bilan-step-body {
+    display: inline-block;
+    margin-left: 0.5rem;
+}
+
+.bilan-step-detail {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.bilan-steps-section {
+    border-top: 1px solid var(--border-color, #e5e7eb);
+}
+
+.bilan-steps-section-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 0.25rem;
+    color: var(--text-primary);
+}
+
+.bilan-steps-section-sub {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-bottom: 1rem;
+}
+
+.bilan-step-box {
+    background: var(--bg-surface-alt, #f9fafb);
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #e5e7eb);
+    padding: 0.85rem;
+    margin-bottom: 0.85rem;
+}
+
+.bilan-step-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+
+.bilan-step-box-title {
+    font-size: 0.9rem;
+}
+
+.bilan-step-status-select {
+    width: auto;
+    padding: 0.2rem 0.5rem;
+    font-size: 0.8rem;
+}

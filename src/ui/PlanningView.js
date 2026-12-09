@@ -1331,9 +1331,9 @@ export class PlanningView {
         );
 
         content.innerHTML = `
-            <div class="tt-preview-meta" style="display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+            <div class="tt-preview-meta">
                 <label class="tt-week-label"><strong>Semaine cible :</strong>
-                    <select class="tt-target-week form-input form-select-sm" style="display: inline-block; width: auto; font-weight: bold;">
+                    <select class="tt-target-week form-input form-select-sm">
                         ${weekOptions.map(w => `<option value="${escapeHtml(w.weekStart)}" ${w.weekStart === preview.weekStart ? 'selected' : ''}>${escapeHtml(w.label)}</option>`).join('')}
                     </select>
                 </label>

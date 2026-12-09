@@ -55,7 +55,6 @@ export class BilanView {
         ${(() => {
             const activeProg = (this.app && this.app.state && this.app.state.activeProgram)
                 || new ProgramEngine().computeProgramSnapshot(DEFAULT_INTENSIVE_PROGRAM_111H, (this.app && this.app.state) || {}, new Date());
-            const colors = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
             const dailyMin = activeProg.dailyTargetMinutes || activeProg.dailyScheduledMinutes || 0;
             const badgeLine = activeProg.isDefaultSeed
                 ? 'Programme Intensif 18 Nov – 25 Déc 2026'
@@ -64,21 +63,21 @@ export class BilanView {
                 ? `Progression Globale (${activeProg.totalPlannedHours}h • ${dailyMin >= 60 ? `${Math.round((dailyMin / 60) * 10) / 10}h` : `${dailyMin}m`}/jour)`
                 : `Progression Globale (${activeProg.avgCompletionPercent || 0}% • ${activeProg.objectives.length} objectif(s))`;
             return `
-        <div class="bilan-program-card" style="margin-top:1.25rem; padding:1.25rem; background:var(--bg-surface, #ffffff); border-radius:12px; border:1px solid var(--border-color, #e5e7eb); box-shadow:0 2px 8px rgba(0,0,0,0.04);">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem;">
+        <div class="bilan-program-card">
+            <div class="bilan-program-header">
                 <div>
-                    <span class="badge badge-primary" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.5px;">${escapeHtml(badgeLine)}</span>
-                    <h3 style="font-size:1.05rem; font-weight:700; margin:0.25rem 0 0 0; color:var(--text-primary);"><i class="bi bi-lightning-charge-fill" style="color:var(--accent-primary, #6366f1);"></i> ${escapeHtml(headline)}</h3>
+                    <span class="badge badge-primary bilan-program-badge">${escapeHtml(badgeLine)}</span>
+                    <h3 class="bilan-program-title"><i class="bi bi-lightning-charge-fill bilan-program-icon"></i> ${escapeHtml(headline)}</h3>
                 </div>
-                <div style="text-align:right;">
-                    <span style="font-size:0.85rem; font-weight:600; color:var(--text-secondary);">${activeProg.totalDays} jours • J-${activeProg.daysRemaining}</span>
+                <div class="bilan-program-days-wrap">
+                    <span class="bilan-program-days">${activeProg.totalDays} jours • J-${activeProg.daysRemaining}</span>
                 </div>
             </div>
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem; margin-top:0.75rem;">
+            <div class="bilan-program-grid">
                 ${(activeProg.objectives || []).map((obj, idx) => `
-                    <div style="background:var(--bg-surface-alt, #f8f9fa); padding:0.6rem 0.8rem; border-radius:8px; border-left:3px solid ${colors[idx % colors.length]};">
-                        <div style="font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; font-weight:600;">${idx + 1}. ${escapeHtml(obj.sectionShortLabel)}${obj.dailyMinutes > 0 ? ` (${obj.dailyMinutes}m/j)` : ''}</div>
-                        <strong style="font-size:0.85rem; color:var(--text-primary);">${escapeHtml(obj.title)} · ${escapeHtml(obj.countLabel || `${obj.progressPercent}%`)}</strong>
+                    <div class="bilan-program-axis bilan-axis-${idx % 6}">
+                        <div class="bilan-program-axis-label">${idx + 1}. ${escapeHtml(obj.sectionShortLabel)}${obj.dailyMinutes > 0 ? ` (${obj.dailyMinutes}m/j)` : ''}</div>
+                        <strong class="bilan-program-axis-value">${escapeHtml(obj.title)} · ${escapeHtml(obj.countLabel || `${obj.progressPercent}%`)}</strong>
                     </div>
                 `).join('')}
             </div>
@@ -98,31 +97,31 @@ export class BilanView {
             ${checkIn.blockers && checkIn.blockers.length > 0 ? `<p class="bilan-success-blockers"><em>Blocages :</em> ${escapeHtml(checkIn.blockers.join(', '))}</p>` : ''}
             
             ${(checkIn.personalStep || checkIn.professionalStep) ? `
-            <div class="bilan-steps-display-card" style="margin-top:1rem; padding:1rem; background:var(--bg-surface-alt, #f8f9fa); border-radius:8px; border:1px solid var(--border-color, #e5e7eb);">
-                <h4 style="font-size:0.95rem; font-weight:700; margin-bottom:0.75rem; color:var(--text-primary);"><i class="bi bi-compass"></i> Mes Deux Pas du Jour</h4>
+            <div class="bilan-steps-display-card">
+                <h4 class="bilan-steps-title"><i class="bi bi-compass"></i> Mes Deux Pas du Jour</h4>
                 
                 ${checkIn.personalStep ? `
-                <div class="bilan-step-row" style="margin-bottom:0.5rem;">
+                <div class="bilan-step-row">
                     <span class="badge ${checkIn.personalStep.status === 'completed' ? 'badge-success' : (checkIn.personalStep.status === 'partial' ? 'badge-warning' : 'badge-secondary')}">
                         ${checkIn.personalStep.status === 'completed' ? '✓ Réalisé' : (checkIn.personalStep.status === 'partial' ? 'Partiel' : 'À faire')}
                     </span>
-                    <div style="display:inline-block; margin-left:0.5rem;">
+                    <div class="bilan-step-body">
                         <strong>Pas Personnel :</strong> ${escapeHtml(checkIn.personalStep.action || 'Non défini')}
-                        ${checkIn.personalStep.expectedResult ? `<div style="font-size:0.85rem; color:var(--text-secondary);"><em>Attendu :</em> ${escapeHtml(checkIn.personalStep.expectedResult)}</div>` : ''}
-                        ${checkIn.personalStep.reflection ? `<div style="font-size:0.85rem; color:var(--text-secondary);"><em>Réflexion :</em> ${escapeHtml(checkIn.personalStep.reflection)}</div>` : ''}
+                        ${checkIn.personalStep.expectedResult ? `<div class="bilan-step-detail"><em>Attendu :</em> ${escapeHtml(checkIn.personalStep.expectedResult)}</div>` : ''}
+                        ${checkIn.personalStep.reflection ? `<div class="bilan-step-detail"><em>Réflexion :</em> ${escapeHtml(checkIn.personalStep.reflection)}</div>` : ''}
                     </div>
                 </div>
                 ` : ''}
 
                 ${checkIn.professionalStep ? `
-                <div class="bilan-step-row" style="margin-top:0.5rem;">
+                <div class="bilan-step-row bilan-step-row-spaced">
                     <span class="badge ${checkIn.professionalStep.status === 'completed' ? 'badge-success' : (checkIn.professionalStep.status === 'partial' ? 'badge-warning' : 'badge-secondary')}">
                         ${checkIn.professionalStep.status === 'completed' ? '✓ Réalisé' : (checkIn.professionalStep.status === 'partial' ? 'Partiel' : 'À faire')}
                     </span>
-                    <div style="display:inline-block; margin-left:0.5rem;">
+                    <div class="bilan-step-body">
                         <strong>Pas Professionnel :</strong> ${escapeHtml(checkIn.professionalStep.action || 'Non défini')}
-                        ${checkIn.professionalStep.expectedResult ? `<div style="font-size:0.85rem; color:var(--text-secondary);"><em>Attendu :</em> ${escapeHtml(checkIn.professionalStep.expectedResult)}</div>` : ''}
-                        ${checkIn.professionalStep.reflection ? `<div style="font-size:0.85rem; color:var(--text-secondary);"><em>Réflexion :</em> ${escapeHtml(checkIn.professionalStep.reflection)}</div>` : ''}
+                        ${checkIn.professionalStep.expectedResult ? `<div class="bilan-step-detail"><em>Attendu :</em> ${escapeHtml(checkIn.professionalStep.expectedResult)}</div>` : ''}
+                        ${checkIn.professionalStep.reflection ? `<div class="bilan-step-detail"><em>Réflexion :</em> ${escapeHtml(checkIn.professionalStep.reflection)}</div>` : ''}
                     </div>
                 </div>
                 ` : ''}
@@ -209,17 +208,17 @@ export class BilanView {
             </div>
 
             <!-- DEUX PAS DU JOUR (AXE E - PROGRAMME INTENSIF) -->
-            <div class="bilan-form-section mt-4 pt-3" style="border-top:1px solid var(--border-color, #e5e7eb);">
-                <h4 style="font-size:1rem; font-weight:700; margin-bottom:0.25rem; color:var(--text-primary);"><i class="bi bi-compass"></i> Mes Deux Pas du Jour (Programme Intensif)</h4>
-                <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:1rem;">
+            <div class="bilan-form-section bilan-steps-section mt-4 pt-3">
+                <h4 class="bilan-steps-section-title"><i class="bi bi-compass"></i> Mes Deux Pas du Jour (Programme Intensif)</h4>
+                <p class="bilan-steps-section-sub">
                     Deux actions concrètes, mesurables et vérifiables intégrées à ta journée.
                 </p>
 
                 <!-- 1. Pas personnel -->
-                <div style="background:var(--bg-surface-alt, #f9fafb); border-radius:8px; border:1px solid var(--border-color, #e5e7eb); padding:0.85rem; margin-bottom:0.85rem;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
-                        <strong style="font-size:0.9rem;"><i class="bi bi-person-heart"></i> 1. Pas Personnel</strong>
-                        <select id="chk-personal-status" class="form-select form-select-sm" style="width:auto; padding:0.2rem 0.5rem; font-size:0.8rem;">
+                <div class="bilan-step-box">
+                    <div class="bilan-step-box-head">
+                        <strong class="bilan-step-box-title"><i class="bi bi-person-heart"></i> 1. Pas Personnel</strong>
+                        <select id="chk-personal-status" class="form-select form-select-sm bilan-step-status-select">
                             <option value="pending" ${curPersonalStatus === 'pending' ? 'selected' : ''}>À faire</option>
                             <option value="completed" ${curPersonalStatus === 'completed' ? 'selected' : ''}>Réalisé</option>
                             <option value="partial" ${curPersonalStatus === 'partial' ? 'selected' : ''}>Partiel</option>
@@ -232,10 +231,10 @@ export class BilanView {
                 </div>
 
                 <!-- 2. Pas professionnel -->
-                <div style="background:var(--bg-surface-alt, #f9fafb); border-radius:8px; border:1px solid var(--border-color, #e5e7eb); padding:0.85rem; margin-bottom:0.85rem;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
-                        <strong style="font-size:0.9rem;"><i class="bi bi-briefcase"></i> 2. Pas Professionnel</strong>
-                        <select id="chk-pro-status" class="form-select form-select-sm" style="width:auto; padding:0.2rem 0.5rem; font-size:0.8rem;">
+                <div class="bilan-step-box">
+                    <div class="bilan-step-box-head">
+                        <strong class="bilan-step-box-title"><i class="bi bi-briefcase"></i> 2. Pas Professionnel</strong>
+                        <select id="chk-pro-status" class="form-select form-select-sm bilan-step-status-select">
                             <option value="pending" ${curProStatus === 'pending' ? 'selected' : ''}>À faire</option>
                             <option value="completed" ${curProStatus === 'completed' ? 'selected' : ''}>Réalisé</option>
                             <option value="partial" ${curProStatus === 'partial' ? 'selected' : ''}>Partiel</option>

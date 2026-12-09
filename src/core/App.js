@@ -53,7 +53,7 @@ export class App {
         this.reflectionEngine = new ReflectionEngine(storage);
         this.academicEngine = new AcademicEngine(storage);
         this.planningEngine = new PlanningEngine(storage);
-        this.planningEngine.defaultStudyWindow = DEFAULT_STUDY_WINDOW;
+        this.planningEngine.defaultStudyWindow = null;
         this.projectEngine = new ProjectEngine(storage);
         this.languageEngine = new LanguageEngine(storage);
         this.programEngine = new ProgramEngine(storage, {
@@ -778,7 +778,8 @@ export class App {
             this.state.timetableStatus = TimetableImportEngine.timetableStatus(imports, now);
         }
         if (this.planningEngine) {
-            this.planningEngine.defaultStudyWindow = profile.useDefaultStudyWindow !== false
+            const hasImports = Array.isArray(imports) && imports.length > 0;
+            this.planningEngine.defaultStudyWindow = (hasImports && profile.useDefaultStudyWindow !== false)
                 ? (profile.defaultStudyWindow || DEFAULT_STUDY_WINDOW) : null;
         }
         return progress;
