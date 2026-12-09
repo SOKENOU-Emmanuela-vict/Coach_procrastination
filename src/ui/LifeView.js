@@ -1,10 +1,15 @@
 import { Motion } from './motion.js';
 import { escapeHtml } from '../utils/html.js';
+import { sanitizeUrl } from '../utils/security.js';
+import { CultureEngine } from '../engines/CultureEngine.js';
+import { DEFAULT_CULTURE_RESOURCES } from '../data/CulturalLibrary.js';
 
 export class LifeView {
     constructor(containerId, app) {
         this.container = typeof containerId === 'string' && typeof document !== 'undefined' ? document.getElementById(containerId) : (containerId || (typeof document !== 'undefined' ? document.getElementById('view-container') : null));
         this.app = app;
+        this.cultureFilter = 'all';
+        this.cultureQuery = '';
     }
 
     async render(state) {
@@ -22,6 +27,16 @@ export class LifeView {
             ? await this.app.projectEngine.getGoals() : [];
         const books = (this.app.projectEngine && typeof this.app.projectEngine.getBooks === 'function')
             ? await this.app.projectEngine.getBooks() : [];
+        const cultureResources = (this.app.cultureEngine && typeof this.app.cultureEngine.getResources === 'function')
+            ? await this.app.cultureEngine.getResources()
+            : ((state && Array.isArray(state.cultureLibrary) && state.cultureLibrary.length > 0)
+                ? state.cultureLibrary
+                : DEFAULT_CULTURE_RESOURCES.map(r => ({ ...r, favorite: Boolean(r.featured), explored: false })));
+        const cultureThemes = CultureEngine.getThemes();
+        const starterQuestions = CultureEngine.getStarterQuestions();
+        const filteredCulture = this._filterCultureResources(cultureResources);
+        const exploredCount = cultureResources.filter(r => r.explored).length;
+        const favCount = cultureResources.filter(r => r.favorite).length;
 
         let energyLabel = 'Non renseigné';
         if (state?.todayCheckIn?.energy) {
@@ -334,6 +349,102 @@ export class LifeView {
                 }).join('')}
             </div>
         </div>
+
+        <!-- BIBLIOTHÈQUE DE CULTURE INTELLECTUELLE (SITES, RECHERCHES & DOCUMENTAIRES) -->
+        <div id="life-culture-card" class="life-card life-culture-card">
+            <div class="life-card-header">
+                <div class="life-card-title-wrap">
+                    <i class="bi bi-compass life-card-icon purple"></i>
+                    <div>
+                        <h3 class="life-card-title">Bibliothèque de Culture Intellectuelle</h3>
+                        <p class="life-culture-subtitle">
+                            Articles scientifiques, philosophie, documentaires & conférences (FR / EN pour progresser en anglais) • ${cultureResources.length} sites
+                        </p>
+                    </div>
+                </div>
+                <div class="life-culture-header-actions">
+                    <span class="badge badge-info">${exploredCount}/${cultureResources.length} exploré(s)</span>
+                    <button type="button" id="btn-add-culture-resource" class="life-card-btn-add" title="Ajouter un site à ma bibliothèque">
+                        <i class="bi bi-plus-lg"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 5 QUESTIONS POUR COMMENCER -->
+            <div class="life-culture-questions-box">
+                <div class="life-culture-questions-head">
+                    <strong><i class="bi bi-lightbulb"></i> 5 questions pour commencer</strong>
+                    <span>Pioche selon ta curiosité du jour, sans chercher à tout lire</span>
+                </div>
+                <div class="life-culture-questions-list">
+                    ${starterQuestions.map(q => {
+                        const target = cultureResources.find(r => r.id === q.resourceId);
+                        const safeHref = target ? sanitizeUrl(target.url, '') : '';
+                        return safeHref ? `
+                            <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="life-culture-question-pill" title="Explorer sur ${escapeHtml(target.title)}">
+                                <span>${escapeHtml(q.question)}</span>
+                                <i class="bi bi-box-arrow-up-right"></i>
+                            </a>
+                        ` : `<span class="life-culture-question-pill">${escapeHtml(q.question)}</span>`;
+                    }).join('')}
+                </div>
+            </div>
+
+            <!-- FILTRES PAR THÈME & RECHERCHE -->
+            <div class="life-culture-controls">
+                <div class="life-culture-filters">
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'all' ? 'active' : ''}" data-filter="all">Tous (${cultureResources.length})</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'featured' ? 'active' : ''}" data-filter="featured">⭐ Incontournables (5)</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'fav' ? 'active' : ''}" data-filter="fav">★ Favoris (${favCount})</button>
+                    <button type="button" class="life-culture-filter-btn ${this.cultureFilter === 'en' ? 'active' : ''}" data-filter="en">🇬🇧 Anglais (EN)</button>
+                    ${cultureThemes.map(t => `
+                        <button type="button" class="life-culture-filter-btn ${this.cultureFilter === t.key ? 'active' : ''}" data-filter="${escapeHtml(t.key)}" title="${escapeHtml(t.subtitle)}">
+                            ${escapeHtml(t.icon)} ${escapeHtml(t.title)}
+                        </button>
+                    `).join('')}
+                </div>
+                <input type="search" id="life-culture-search" class="form-input life-culture-search" placeholder="Rechercher un site ou un sujet (conscience, IA, NASA, ARTE...)" value="${escapeHtml(this.cultureQuery)}">
+            </div>
+
+            <!-- GRILLE DES RESSOURCES -->
+            <div id="life-culture-grid" class="life-culture-grid">
+                ${filteredCulture.length === 0 ? `
+                    <div class="life-empty-text">Aucune ressource ne correspond à ce filtre.</div>
+                ` : filteredCulture.map(res => {
+                    const safeHref = sanitizeUrl(res.url, '');
+                    const themeObjs = (res.themes || []).map(tk => cultureThemes.find(ct => ct.key === tk)).filter(Boolean);
+                    return `
+                        <div class="life-culture-item ${res.explored ? 'is-explored' : ''}" data-res-id="${escapeHtml(res.id)}">
+                            <div class="life-culture-item-top">
+                                <div class="life-culture-badges">
+                                    ${themeObjs.map(t => `<span class="life-culture-theme-badge">${escapeHtml(t.icon)} ${escapeHtml(t.title)}</span>`).join('')}
+                                    <span class="life-culture-lang-badge ${/en/i.test(res.lang) ? 'is-en' : 'is-fr'}">${escapeHtml(res.lang || 'FR')}</span>
+                                    ${res.featured ? '<span class="life-culture-star-badge">⭐ Incontournable</span>' : ''}
+                                </div>
+                                <button type="button" class="btn-culture-fav life-kpi-action-btn ${res.favorite ? 'active' : ''}" data-id="${escapeHtml(res.id)}" title="Marquer en favori">
+                                    <i class="bi ${res.favorite ? 'bi-star-fill' : 'bi-star'}"></i>
+                                </button>
+                            </div>
+                            <h4 class="life-culture-item-title">
+                                ${safeHref
+                                    ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="life-culture-title-link">${escapeHtml(res.title)}</a>`
+                                    : escapeHtml(res.title)}
+                            </h4>
+                            <p class="life-culture-item-desc">${escapeHtml(res.featured && res.featuredNote ? `${res.description} — ${res.featuredNote}` : res.description)}</p>
+                            <div class="life-culture-item-actions">
+                                ${safeHref
+                                    ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="life-culture-open-btn"><i class="bi bi-box-arrow-up-right"></i> Ouvrir le site</a>`
+                                    : ''}
+                                <button type="button" class="btn-culture-explored life-pill-btn ${res.explored ? 'active' : ''}" data-id="${escapeHtml(res.id)}">
+                                    ${res.explored ? '✓ Exploré' : 'Marquer exploré'}
+                                </button>
+                                ${res.custom ? `<button type="button" class="btn-culture-delete life-kpi-action-btn danger" data-id="${escapeHtml(res.id)}" title="Supprimer ce site"><i class="bi bi-trash"></i></button>` : ''}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
     </div>
 </div>
         `;
@@ -619,6 +730,109 @@ export class LifeView {
                     await this.render(this.app.state);
                 }
             });
+        });
+
+        // --- BIBLIOTHÈQUE DE CULTURE INTELLECTUELLE ---
+        this.container.querySelectorAll('.life-culture-filter-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                this.cultureFilter = e.currentTarget.getAttribute('data-filter') || 'all';
+                await this.render(this.app.state);
+            });
+        });
+
+        const cultureSearch = this.container.querySelector('#life-culture-search');
+        if (cultureSearch) {
+            cultureSearch.addEventListener('input', (e) => {
+                this.cultureQuery = e.target.value || '';
+                const grid = this.container.querySelector('#life-culture-grid');
+                if (!grid) return;
+                const cards = grid.querySelectorAll('.life-culture-item');
+                const needle = this.cultureQuery.toLowerCase().trim();
+                cards.forEach(card => {
+                    const txt = (card.textContent || '').toLowerCase();
+                    card.style.display = (!needle || txt.includes(needle)) ? '' : 'none';
+                });
+            });
+        }
+
+        this.container.querySelectorAll('.btn-culture-fav').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const id = e.currentTarget.getAttribute('data-id');
+                if (this.app.toggleCultureFavorite) {
+                    await this.app.toggleCultureFavorite(id);
+                } else if (this.app.cultureEngine) {
+                    await this.app.cultureEngine.toggleFavorite(id);
+                }
+                await this.render(this.app.state);
+            });
+        });
+
+        this.container.querySelectorAll('.btn-culture-explored').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const id = e.currentTarget.getAttribute('data-id');
+                if (this.app.toggleCultureExplored) {
+                    await this.app.toggleCultureExplored(id);
+                } else if (this.app.cultureEngine) {
+                    await this.app.cultureEngine.toggleExplored(id);
+                }
+                await this.render(this.app.state);
+            });
+        });
+
+        this.container.querySelectorAll('.btn-culture-delete').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const id = e.currentTarget.getAttribute('data-id');
+                if (confirm('Supprimer cette ressource de ta bibliothèque ?')) {
+                    if (this.app.deleteCultureResource) {
+                        await this.app.deleteCultureResource(id);
+                    } else if (this.app.cultureEngine) {
+                        await this.app.cultureEngine.deleteResource(id);
+                    }
+                    await this.render(this.app.state);
+                }
+            });
+        });
+
+        const btnAddCulture = this.container.querySelector('#btn-add-culture-resource');
+        if (btnAddCulture) {
+            btnAddCulture.addEventListener('click', async () => {
+                const title = prompt('Nom du site ou de la ressource :');
+                if (!title || !title.trim()) return;
+                const url = prompt('Lien URL complet (https://...) :');
+                if (!url || !url.trim()) return;
+                const description = prompt('Ce que tu vas y découvrir (optionnel) :') || '';
+                const lang = prompt('Langue (FR ou EN) :', 'FR') || 'FR';
+                const theme = ['humain', 'existence', 'connaissance', 'societe', 'univers', 'futur'].includes(this.cultureFilter)
+                    ? this.cultureFilter : 'connaissance';
+                try {
+                    const payload = { title: title.trim(), url: url.trim(), description: description.trim(), lang: lang.trim().toUpperCase(), themes: [theme] };
+                    if (this.app.saveCultureResource) {
+                        await this.app.saveCultureResource(payload);
+                    } else if (this.app.cultureEngine) {
+                        await this.app.cultureEngine.saveResource(payload);
+                    }
+                    await this.render(this.app.state);
+                } catch (err) {
+                    alert(err.message);
+                }
+            });
+        }
+    }
+
+    _filterCultureResources(list) {
+        const needle = String(this.cultureQuery || '').toLowerCase().trim();
+        return (list || []).filter(res => {
+            if (this.cultureFilter === 'featured' && !res.featured) return false;
+            if (this.cultureFilter === 'fav' && !res.favorite) return false;
+            if (this.cultureFilter === 'en' && !/en/i.test(res.lang || '')) return false;
+            if (!['all', 'featured', 'fav', 'en'].includes(this.cultureFilter)) {
+                if (!Array.isArray(res.themes) || !res.themes.includes(this.cultureFilter)) return false;
+            }
+            if (needle) {
+                const hay = `${res.title || ''} ${res.description || ''} ${res.lang || ''} ${(res.themes || []).join(' ')}`.toLowerCase();
+                if (!hay.includes(needle)) return false;
+            }
+            return true;
         });
     }
 

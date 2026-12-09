@@ -28,6 +28,7 @@ import { CourseRevisionScheduler } from '../engines/CourseRevisionScheduler.js';
 import { StudyMethodPlanner } from '../engines/StudyMethodPlanner.js';
 import { NotificationService } from '../services/NotificationService.js';
 import { LanguageEngine } from '../engines/LanguageEngine.js';
+import { CultureEngine, CULTURE_STORAGE_KEY } from '../engines/CultureEngine.js';
 import { ProgramEngine, LEARNING_PROGRAMS_STORAGE_KEY } from '../engines/ProgramEngine.js';
 import { Event } from '../models/Event.js';
 import { EventModal } from '../ui/EventModal.js';
@@ -56,6 +57,7 @@ export class App {
         this.planningEngine.defaultStudyWindow = null;
         this.projectEngine = new ProjectEngine(storage);
         this.languageEngine = new LanguageEngine(storage);
+        this.cultureEngine = new CultureEngine(storage);
         this.programEngine = new ProgramEngine(storage, {
             academicEngine: this.academicEngine,
             projectEngine: this.projectEngine,
@@ -109,6 +111,7 @@ export class App {
             courseProgress: { items: [], bySubject: {}, upcomingSessions: [], lastImport: null },
             timetableStatus: null,
             userLanguages: [],
+            cultureLibrary: [],
             learningPrograms: [],
             activeProgram: null,
             archivedPrograms: [],
@@ -2282,6 +2285,9 @@ export class App {
         if (this.languageEngine) {
             this.state.userLanguages = await this.languageEngine.getLanguages();
         }
+        if (this.cultureEngine) {
+            this.state.cultureLibrary = await this.cultureEngine.getResources();
+        }
         if (this.scheduler && typeof this.scheduler.getHabits === 'function') {
             this.state.userHabits = await this.scheduler.getHabits();
         }
@@ -2590,6 +2596,34 @@ export class App {
         return updated;
     }
 
+    async toggleCultureFavorite(resourceId) {
+        if (!this.cultureEngine) return null;
+        const res = await this.cultureEngine.toggleFavorite(resourceId);
+        this.state.cultureLibrary = await this.cultureEngine.getResources();
+        return res;
+    }
+
+    async toggleCultureExplored(resourceId) {
+        if (!this.cultureEngine) return null;
+        const res = await this.cultureEngine.toggleExplored(resourceId);
+        this.state.cultureLibrary = await this.cultureEngine.getResources();
+        return res;
+    }
+
+    async saveCultureResource(data) {
+        if (!this.cultureEngine) return null;
+        const res = await this.cultureEngine.saveResource(data);
+        this.state.cultureLibrary = await this.cultureEngine.getResources();
+        return res;
+    }
+
+    async deleteCultureResource(resourceId) {
+        if (!this.cultureEngine) return null;
+        await this.cultureEngine.deleteResource(resourceId);
+        this.state.cultureLibrary = await this.cultureEngine.getResources();
+        return true;
+    }
+
     /**
      * Enregistre la note d'UNE évaluation (modèle par évaluation : la note de la matière en est déduite).
      * @param {Object} params - { assessmentId, score, isFinal = true, attemptNumber, feedback, dateEarned }
@@ -2758,7 +2792,7 @@ export class App {
             : ['study_history', 'user_profile', 'daily_checkins', 'events', 'availabilities', 'academic_schedule',
                 'acad_years', 'acad_semesters', 'acad_subjects', 'acad_assessments', 'acad_grades',
                 'projects', 'user_habits', 'user_skills', 'chat_history', 'weekly_reviews', 'weekly_counters', 'last_coach_reminder',
-                LEARNING_PROGRAMS_STORAGE_KEY];
+                LEARNING_PROGRAMS_STORAGE_KEY, CULTURE_STORAGE_KEY];
         const exportData = { _meta: { app: 'coach_procrastination', format: 1, exportedAt: new Date().toISOString() } };
         for (const key of dbKeys) {
             const value = await storage.loadData(key);

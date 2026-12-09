@@ -1,4 +1,4 @@
-const CACHE_NAME = 'learning-os-v2.37';
+const CACHE_NAME = 'learning-os-v2.38';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -39,12 +39,14 @@ const ASSETS_TO_CACHE = [
   './src/core/Router.js',
   './src/data/AcademicCurriculum.js',
   './src/data/AcademicSeeder.js',
+  './src/data/CulturalLibrary.js',
   './src/engines/AcademicEngine.js',
   './src/engines/AppPresenceEngine.js',
   './src/engines/ChatHistoryEngine.js',
   './src/engines/CheckInEngine.js',
   './src/engines/CourseProgressEngine.js',
   './src/engines/CourseRevisionScheduler.js',
+  './src/engines/CultureEngine.js',
   './src/engines/DailySnapshotEngine.js',
   './src/engines/DocumentChunker.js',
   './src/engines/DocumentExtractor.js',
