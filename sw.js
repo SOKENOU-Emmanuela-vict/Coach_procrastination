@@ -1,4 +1,4 @@
-const CACHE_NAME = 'learning-os-v2.39';
+const CACHE_NAME = 'learning-os-v2.40';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

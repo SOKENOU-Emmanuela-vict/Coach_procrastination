@@ -309,6 +309,10 @@ export class DesktopView {
                             <i class="bi bi-cpu bureau-shortcut-icon"></i>
                             <span class="bureau-shortcut-label">Arduino 3D</span>
                         </a>
+                        <a href="https://learn-anything.xyz/" target="_blank" rel="noopener noreferrer" class="bureau-shortcut-item" title="Learn Anything — Cartes mentales & parcours d'apprentissage">
+                            <i class="bi bi-journal-bookmark-fill bureau-shortcut-icon"></i>
+                            <span class="bureau-shortcut-label">Learn Anything</span>
+                        </a>
                         <a href="https://github.com" target="_blank" rel="noopener noreferrer" class="bureau-shortcut-item">
                             <i class="bi bi-github bureau-shortcut-icon"></i>
                             <span class="bureau-shortcut-label">GitHub</span>
